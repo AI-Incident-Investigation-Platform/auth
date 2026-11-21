@@ -9,7 +9,7 @@ from dishka.integrations.fastapi import FastapiProvider
 from dishka.integrations.fastapi import setup_dishka as setup_fastapi_dishka
 from fastapi import FastAPI
 
-from src.api import router
+from src.api import internal_router, router
 from src.api.exc.handler import ApiErrorHandler
 from src.api.health.router import router as health_router
 from src.api.jwks.router import router as jwks_router
@@ -82,6 +82,7 @@ app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(MetricsMiddleware)
 
 app.include_router(router)
+app.include_router(internal_router)
 app.include_router(health_router)
 app.include_router(jwks_router)
 app.include_router(metrics_router)

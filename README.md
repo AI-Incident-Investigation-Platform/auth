@@ -52,6 +52,10 @@ make test-integration  # Postgres, Dragonfly и RabbitMQ в Testcontainers
 make test-all
 ```
 
+Служебные токены: кто кого вызывает — `service_clients.toml`, применяется
+при `make up`; секрет клиенту — `make client name=<клиент>` (печатает
+фрагмент `[service_auth]` для его `config.toml`), замена — `ROTATE=1`.
+
 Миграции: `make migrate MSG="..."` (нужен `forward`), `make upgrade`,
 `make downgrade REV=<rev>`. Полный список целей — `make help`.
 

@@ -1,9 +1,10 @@
 import hashlib
 import hmac
 import secrets
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
@@ -31,6 +32,8 @@ from src.core.security.exc import (
 )
 from src.core.security.live_sessions import LiveSessions
 
+SERVICE_TOKEN_USE = "service"
+
 
 class SecurityService:
     def __init__(self) -> None:
@@ -54,6 +57,27 @@ class SecurityService:
             "sid": str(claims.session_id),
             "iat": now,
             "exp": now + timedelta(minutes=cfg.auth.access_token_ttl_minutes),
+        }
+        return jwt.encode(
+            payload, self._private_key, algorithm="RS256", headers={"kid": self._key_id}
+        )
+
+    def issue_service_token(self, client_id: str, audience: str, scopes: Collection[str]) -> str:
+        """Служебный JWT: тот же ключ и JWKS, но одна `aud` сервиса и `token_use=service`.
+
+        Без `sid`: сессии у сервиса нет, а пользовательские эндпоинты такой токен не примут
+        (их `aud` — `aiip`).
+        """
+        now = datetime.now(UTC)
+        payload = {
+            "iss": cfg.service.name,
+            "sub": client_id,
+            "aud": audience,
+            "token_use": SERVICE_TOKEN_USE,
+            "scope": " ".join(sorted(scopes)),
+            "iat": now,
+            "exp": now + timedelta(seconds=cfg.auth.service_token_ttl_seconds),
+            "jti": str(uuid4()),
         }
         return jwt.encode(
             payload, self._private_key, algorithm="RS256", headers={"kid": self._key_id}

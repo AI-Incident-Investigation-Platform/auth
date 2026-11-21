@@ -1,6 +1,7 @@
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.db.repositories.service_client import ServiceClientRepository
 from src.core.db.repositories.session import SessionRepository
 from src.core.db.repositories.user import UserRepository
 
@@ -10,6 +11,7 @@ class UnitOfWork:
         self._session = session
         self.users = UserRepository(self._session)
         self.sessions = SessionRepository(self._session)
+        self.service_clients = ServiceClientRepository(self._session)
 
     async def ping(self) -> None:
         await self._session.execute(text("SELECT 1"))

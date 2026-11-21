@@ -1,4 +1,4 @@
-.PHONY: help config keys run up down ps build secret migrate-job deploy logs upgrade downgrade migrate \
+.PHONY: help config keys client run up down ps build secret migrate-job deploy logs upgrade downgrade migrate \
         format lint lint-fix typecheck check test test-integration test-all
 
 SRC := src tests
@@ -32,6 +32,11 @@ help:
 	@echo "    logs                      логи всех подов"
 	@echo "    build                     собрать образ и загрузить в кластер"
 	@echo ""
+	@echo "  Служебные токены"
+	@echo "    client name=<клиент>      выдать секрет клиенту из service_clients.toml и вывести"
+	@echo "                              фрагмент [service_auth] для его config.toml; нужен"
+	@echo "                              выкаченный auth. ROTATE=1 — заменить выданный секрет"
+	@echo ""
 	@echo "  Миграции"
 	@echo "    upgrade                   применить все миграции"
 	@echo "    downgrade REV=<rev>       откатить до ревизии"
@@ -62,6 +67,10 @@ keys:
 	@openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out keys/private.pem 2>/dev/null
 	@chmod 600 keys/private.pem
 	@echo "создан keys/private.pem"
+
+client:
+	@test -n "$(name)" || { echo "укажи клиента: make client name=<клиент>"; exit 1; }
+	@$(KUBECTL) exec deploy/auth -- python -m src.cli client $(name) $(if $(ROTATE),--rotate)
 
 run:
 	$(NEED_FORWARD)

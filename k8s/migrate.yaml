@@ -17,7 +17,8 @@ spec:
       containers:
         - name: migrate
           image: aiip-auth:latest
-          command: ["alembic", "upgrade", "head"]
+          # после схемы — реестр клиентов служебных токенов: выкатка применяет service_clients.toml
+          command: ["sh", "-c", "alembic upgrade head && python -m src.cli sync"]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

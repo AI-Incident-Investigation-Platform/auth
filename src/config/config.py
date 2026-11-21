@@ -74,6 +74,8 @@ class Auth(BaseModel):
     private_key_path: str = ""
     audience: str = "aiip"
     access_token_ttl_minutes: int = 15
+    # клиент обновляет служебный токен заранее, примерно через 240 с
+    service_token_ttl_seconds: int = Field(default=300, ge=60)
     refresh_token_ttl_days: int = 30
     refresh_reuse_grace_seconds: int = 10
     access_cookie_path: str = "/"

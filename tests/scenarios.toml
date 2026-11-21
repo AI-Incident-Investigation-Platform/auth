@@ -362,3 +362,27 @@ id = "AUTH-EMAIL-003"
 title = "Смена на занятую почту — 409, на ту же — 422, без входа — 401"
 layer = "integration"
 domain = "auth"
+
+[[scenario]]
+id = "OAUTH-001"
+title = "Клиент получает служебный токен на свой audience; его принимает проверка aiip-kit, а проверка пользовательских токенов — нет"
+layer = "integration"
+domain = "oauth"
+
+[[scenario]]
+id = "OAUTH-002"
+title = "Чужой audience или scope — 403, неверный секрет, выключенный клиент или нет Basic — 401, не тот grant_type — 422"
+layer = "integration"
+domain = "oauth"
+
+[[scenario]]
+id = "OAUTH-003"
+title = "Реестр: клиенты и права — из файла, клиент вне реестра выключается; секрет выдаётся один раз, повторно — только ротацией"
+layer = "integration"
+domain = "oauth"
+
+[[scenario]]
+id = "SERVICE-CLIENTS-001"
+title = "Реестр service_clients.toml читается: у каждого клиента audience и scopes"
+layer = "unit"
+domain = "service_clients"

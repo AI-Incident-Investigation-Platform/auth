@@ -28,6 +28,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "aiip-kit",
     "httpx>=0.28.1",
     "mypy>=2.4.0",
     "pytest>=9.1.1",
@@ -64,3 +65,6 @@ ignore_missing_imports = true
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
+
+[tool.uv.sources]
+aiip-kit = { url = "https://github.com/AI-Incident-Investigation-Platform/aiip-kit/archive/refs/tags/v0.1.0.tar.gz" }

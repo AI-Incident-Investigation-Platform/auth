@@ -1,0 +1,31 @@
+# Сервисы-клиенты служебных токенов: кто кого вызывает и с какими scope.
+# Клиент → audience (вызываемый сервис) → scopes. Секретов здесь нет: секрет
+# выдаёт `make client name=<клиент>`, в БД хранится только его digest.
+# Реестр применяется к таблице service_clients при каждой выкатке (Job миграций);
+# клиент, которого здесь нет, выключается.
+
+[clients.incidents]
+projects = ["projects.acl.read", "projects.tokens.read", "projects.config.read"]
+ai-backend = ["ai.investigations.start", "ai.investigations.cancel", "ai.investigations.readback"]
+
+[clients.ingest]
+projects = ["projects.tokens.read"]
+
+[clients.realtime]
+projects = ["projects.acl.read"]
+
+[clients.content]
+projects = ["projects.acl.read"]
+incidents = ["incidents.reports.read"]
+
+[clients.integrations]
+projects = ["projects.acl.read"]
+
+[clients.notifications]
+projects = ["projects.acl.read"]
+users = ["users.lookup"]
+
+# AI Backend (зона Олега): колбэки и контекст расследования. Audience колбэков —
+# main-ai-sink, а не incidents: так в контракте AI Backend (decisions.md, пункт 3)
+[clients.ai-backend]
+main-ai-sink = ["incidents.ai.events", "incidents.ai.results", "incidents.ai.context"]

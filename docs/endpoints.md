@@ -60,8 +60,15 @@ Gateway ограничивает весь `/api/v1/auth`: 10 запросов/с
 | `GET /health` | kubelet: liveness, startup | `200 {status: "ok"}`, зависимостей не проверяет |
 | `GET /ready` | kubelet: readiness | `200`, если доступны Postgres и Dragonfly; иначе `503` |
 | `GET /metrics` | Alloy | метрики Prometheus |
+| `POST /internal/v1/oauth/token` | сервисы (`aiip-kit`, `AuthServiceTokenProvider`) | `Authorization: Basic <client_id:secret>`, форма `grant_type=client_credentials&audience=<сервис>&scope=<scope …>` → `200 {access_token, token_type: "Bearer", expires_in, scope}`, `Cache-Control: no-store`. Права клиента — `service_clients.toml` |
 
 ## Ошибки
+
+Ошибки `POST /internal/v1/oauth/token`: `oauth.invalid_client` — `401`
+(нет Basic, клиента нет, он выключен или секрет не тот; причина наружу не
+сообщается), `oauth.unsupported_grant_type` и `oauth.audience_missing` —
+`422`, `oauth.audience_forbidden` и `oauth.scope_forbidden` — `403`
+(`details.audience` или `details.scopes`).
 
 Тело — конверт `error`:
 

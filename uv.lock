@@ -7,6 +7,34 @@ resolution-markers = [
 ]
 
 [[package]]
+name = "aiip-kit"
+version = "0.1.0"
+source = { url = "https://github.com/AI-Incident-Investigation-Platform/aiip-kit/archive/refs/tags/v0.1.0.tar.gz" }
+dependencies = [
+    { name = "aio-pika" },
+    { name = "asyncpg" },
+    { name = "httpx" },
+    { name = "opentelemetry-api" },
+    { name = "pydantic" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "redis" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+sdist = { hash = "sha256:eaacb5a7f0d5f22bbaf7ea8e9c890b3b8bc86be6573e938e591432de76c84ba0" }
+
+[package.metadata]
+requires-dist = [
+    { name = "aio-pika", specifier = ">=10.2.1" },
+    { name = "asyncpg", specifier = ">=0.32.0" },
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "opentelemetry-api", specifier = ">=1.45.1" },
+    { name = "pydantic", specifier = ">=2.14.1" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
+    { name = "redis", specifier = ">=8.1.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0,<2.1" },
+]
+
+[[package]]
 name = "aio-pika"
 version = "10.2.1"
 source = { registry = "https://pypi.org/simple" }
@@ -223,6 +251,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "aiip-kit" },
     { name = "httpx" },
     { name = "mypy" },
     { name = "pytest" },
@@ -257,6 +286,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "aiip-kit", url = "https://github.com/AI-Incident-Investigation-Platform/aiip-kit/archive/refs/tags/v0.1.0.tar.gz" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "mypy", specifier = ">=2.4.0" },
     { name = "pytest", specifier = ">=9.1.1" },
