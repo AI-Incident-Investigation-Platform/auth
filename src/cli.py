@@ -48,9 +48,7 @@ def main() -> None:
         sys.exit(1)
     if secret is not None:
         # фрагмент для config.toml сервиса; секрет больше нигде не показывается
-        sys.stdout.write(
-            f'\n[service_auth]\nclient_id = "{args.name}"\nclient_secret = "{secret}"\n'
-        )
+        sys.stdout.write(f'\n[auth]\nclient_id = "{args.name}"\nclient_secret = "{secret}"\n')
 
 
 if __name__ == "__main__":

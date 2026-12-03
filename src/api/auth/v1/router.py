@@ -3,7 +3,10 @@ from typing import Annotated
 from dishka.integrations.fastapi import DishkaRoute, FromDishka
 from fastapi import APIRouter, Cookie, Header, Response, status
 
-from src.api.auth.service import AuthService
+from src.api.auth.services.auth_service import AuthService
+from src.api.auth.services.email_change_service import EmailChangeService
+from src.api.auth.services.otp_service import OtpService
+from src.api.auth.services.session_service import SessionService
 from src.api.auth.v1.cookies import clear_auth_cookies, set_auth_cookies
 from src.api.auth.v1.schemas import (
     AuthSessionResponse,
@@ -19,7 +22,6 @@ from src.api.auth.v1.schemas import (
     UserResponse,
 )
 from src.core.security.dto import CurrentUser
-from src.core.security.enums import AuthCookie
 
 router = APIRouter(prefix="/auth", tags=["auth"], route_class=DishkaRoute)
 
@@ -54,8 +56,8 @@ async def verify_otp(
 
 
 @router.post("/otp/resend", status_code=status.HTTP_202_ACCEPTED)
-async def resend_otp(body: OtpResendRequest, service: FromDishka[AuthService]) -> OtpResendResponse:
-    challenge = await service.resend_code(body.challenge_id)
+async def resend_otp(body: OtpResendRequest, service: FromDishka[OtpService]) -> OtpResendResponse:
+    challenge = await service.resend(body.challenge_id)
     return OtpResendResponse.model_validate(challenge, from_attributes=True)
 
 
@@ -63,9 +65,9 @@ async def resend_otp(body: OtpResendRequest, service: FromDishka[AuthService]) -
 async def start_email_change(
     body: EmailChangeRequest,
     current_user: FromDishka[CurrentUser],
-    service: FromDishka[AuthService],
+    service: FromDishka[EmailChangeService],
 ) -> EmailChangeChallengeResponse:
-    challenge = await service.start_email_change(current_user, body.new_email)
+    challenge = await service.start(current_user, body.new_email)
     return EmailChangeChallengeResponse.model_validate(challenge, from_attributes=True)
 
 
@@ -73,19 +75,17 @@ async def start_email_change(
 async def confirm_email_change(
     body: EmailChangeVerifyRequest,
     current_user: FromDishka[CurrentUser],
-    service: FromDishka[AuthService],
+    service: FromDishka[EmailChangeService],
 ) -> UserResponse:
-    user = await service.confirm_email_change(
-        current_user, body.challenge_id, body.code, body.new_code
-    )
+    user = await service.confirm(current_user, body.challenge_id, body.code, body.new_code)
     return UserResponse.model_validate(user, from_attributes=True)
 
 
 @router.post("/refresh", status_code=status.HTTP_204_NO_CONTENT)
 async def refresh(
     response: Response,
-    service: FromDishka[AuthService],
-    refresh_token: Annotated[str | None, Cookie(alias=AuthCookie.REFRESH_TOKEN)] = None,
+    service: FromDishka[SessionService],
+    refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> None:
     tokens = await service.refresh(refresh_token)
     set_auth_cookies(response, tokens)
@@ -94,8 +94,8 @@ async def refresh(
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(
     response: Response,
-    service: FromDishka[AuthService],
-    refresh_token: Annotated[str | None, Cookie(alias=AuthCookie.REFRESH_TOKEN)] = None,
+    service: FromDishka[SessionService],
+    refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> None:
     await service.logout(refresh_token)
     clear_auth_cookies(response)

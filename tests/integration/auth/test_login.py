@@ -3,14 +3,16 @@ import dataclasses
 import logging
 from datetime import UTC, datetime, timedelta
 
+import aio_pika
 import pytest
+from aiip_kit.outbox.relay import OutboxRelay
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import cfg
-from src.core.db.models import User
+from src.core.db.models import User, outbox
 from src.core.security.dto import OtpChallenge
 from src.core.security.otp_challenges import OtpChallenges
 from src.main import container
@@ -94,10 +96,12 @@ async def test_registration_creates_account_once_and_announces_it(
     assert registered.json()["account_created"] is True
     assert user["email"] == "newcomer@example.com"
     assert {"access_token", "refresh_token"} <= set(client.cookies.keys())
-    assert event["type"] == "user.registered"
-    assert event["user_id"] == user["id"]
-    assert event["email"] == "newcomer@example.com"
-    assert event["event_id"] and event["occurred_at"]
+    assert event.type == "user.registered"
+    assert event.data == {
+        "user_id": user["id"],
+        "email": "newcomer@example.com",
+        "source_version": 1,
+    }
     assert again.status_code == 409
     assert error_code(again) == "auth.email_taken"
     assert signed_in.status_code == 200
@@ -107,7 +111,7 @@ async def test_registration_creates_account_once_and_announces_it(
 
 
 @pytest.mark.case(id="AUTH-REGISTER-002")
-async def test_unconfirmed_registration_event_cancels_registration(
+async def test_unconfirmed_registration_event_is_retried_after_commit(
     client: AsyncClient, db: AsyncSession, mailbox: Mailbox, user_events: UserEvents
 ) -> None:
     started = await start_registration(client, "newcomer@example.com")
@@ -116,10 +120,24 @@ async def test_unconfirmed_registration_event_cancels_registration(
 
     response = await verify(client, started.json()["challenge_id"], letter.code)
 
-    assert response.status_code == 503
-    assert error_code(response) == "events.unavailable"
-    assert "access_token" not in client.cookies
-    assert await db.scalar(select(func.count()).select_from(User)) == 0
+    assert response.status_code == 200
+    assert "access_token" in client.cookies
+    assert await db.scalar(select(func.count()).select_from(User)) == 1
+    relay = await container.get(OutboxRelay)
+    assert await relay.run_once() == 1
+    pending = (await db.execute(select(outbox))).one()
+    assert pending.delivered_at is None and pending.attempts == 1
+    # Пропускаем ожидание backoff, проверяя реальную повторную доставку.
+    await db.execute(update(outbox).values(available_at=func.now()))
+    await db.commit()
+    async with await aio_pika.connect(cfg.rabbitmq.url) as connection:
+        channel = await connection.channel()
+        exchange = await channel.get_exchange(cfg.events.exchange)
+        queue = await channel.declare_queue(exclusive=True)
+        await queue.bind(exchange, routing_key="user.*")
+        events = UserEvents(connection, queue, relay)
+        assert (await events.next_event()).message_id == pending.message_id
+    assert await db.scalar(select(outbox.c.delivered_at)) is not None
 
 
 @pytest.mark.case(id="AUTH-LOGIN-003")

@@ -92,6 +92,7 @@ class Auth(BaseModel):
     # письмо старой почте о смене: ждать его отправки дольше суток незачем
     email_changed_letter_ttl_seconds: int = Field(default=86400, ge=1)
     otp_sends_per_email_per_hour: int = Field(default=10, ge=1)
+    otp_sends_quota_window_seconds: int = Field(default=3600, ge=1)
 
 
 class Rabbitmq(BaseModel):
@@ -102,6 +103,9 @@ class Rabbitmq(BaseModel):
 
 class Email(BaseModel):
     exchange: str = "email"
+    # коды идут отдельным потоком, чтобы обгонять очередь приглашений;
+    # контракт — backend/messaging.md
+    urgent_routing_key: str = "send.urgent"
     transactional_routing_key: str = "send.transactional"
     locale: str = "ru"
 
@@ -109,6 +113,15 @@ class Email(BaseModel):
 class Events(BaseModel):
     # topic exchange событий о пользователях; очереди объявляют потребители
     exchange: str = "auth.events"
+
+
+class ServiceClients(BaseModel):
+    # реестр клиентов служебных токенов: клиент → audience → scopes
+    registry_path: str = "service_clients.toml"
+
+    @property
+    def registry_file(self) -> Path:
+        return BASE_DIR / self.registry_path
 
 
 class Logging(BaseModel):
@@ -131,6 +144,7 @@ class Config(BaseSettings):
     rabbitmq: Rabbitmq = Rabbitmq()
     email: Email = Email()
     events: Events = Events()
+    service_clients: ServiceClients = ServiceClients()
     logging: Logging = Logging()
 
     def missing_required(self) -> list[str]:

@@ -5,7 +5,7 @@
 # клиент, которого здесь нет, выключается.
 
 [clients.incidents]
-projects = ["projects.acl.read", "projects.tokens.read", "projects.config.read"]
+projects = ["projects.acl.read", "projects.tokens.read", "projects.config.read", "projects.receipts.read"]
 ai-backend = ["ai.investigations.start", "ai.investigations.cancel", "ai.investigations.readback"]
 
 [clients.ingest]
@@ -24,6 +24,9 @@ projects = ["projects.acl.read"]
 [clients.notifications]
 projects = ["projects.acl.read"]
 users = ["users.lookup"]
+
+[clients.email]
+users = ["users.email.read"]
 
 # AI Backend (зона Олега): колбэки и контекст расследования. Audience колбэков —
 # main-ai-sink, а не incidents: так в контракте AI Backend (decisions.md, пункт 3)

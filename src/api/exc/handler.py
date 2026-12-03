@@ -10,7 +10,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from src.api.exc.auth import RefreshTokenReusedError
 from src.config import cfg
 from src.core.context import REQUEST_ID_HEADER, get_trace_id, log_context
 from src.core.errors import (
@@ -33,7 +32,7 @@ from src.core.errors import (
     RuleViolationError,
     UnauthenticatedError,
 )
-from src.core.metrics import APP_ERRORS
+from src.core.metrics.errors import APP_ERRORS
 
 log = logging.getLogger(__name__)
 
@@ -158,15 +157,7 @@ class ApiErrorHandler:
 
     @staticmethod
     def _level_for(exc: AppError) -> int:
-        match exc:
-            case RefreshTokenReusedError():
-                return logging.WARNING
-            case DomainError() | UnauthenticatedError():
-                return logging.INFO
-            case IntegrationError() | PersistenceUnavailableError() | OverloadedError():
-                return logging.WARNING
-            case _:
-                return logging.ERROR
+        return exc.log_level
 
     @staticmethod
     def _record(
@@ -188,10 +179,8 @@ class ApiErrorHandler:
         duration_ms = state.get("request_duration_ms")
         if duration_ms is None and (started_at := state.get("request_started_at")) is not None:
             duration_ms = round((time.monotonic() - started_at) * 1000)
-        if isinstance(exc, RefreshTokenReusedError):
-            message = "Обнаружено повторное использование refresh-токена. Сессия отозвана"
-        elif isinstance(exc, AppError):
-            message = exc.message
+        if isinstance(exc, AppError):
+            message = exc.log_message if exc.log_message is not None else exc.message
         elif isinstance(exc, RequestValidationError):
             message = "Некорректные параметры запроса"
         elif status >= HTTPStatus.INTERNAL_SERVER_ERROR:

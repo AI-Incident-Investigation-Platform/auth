@@ -173,7 +173,11 @@ async def test_logout_revokes_access_token_immediately(
 
     assert response.status_code == 204
     assert "access_token" not in client.cookies
-    events = [record for record in caplog.records if record.name == "src.api.auth.service"]
+    events = [
+        record
+        for record in caplog.records
+        if record.name == "src.api.auth.services.session_service"
+    ]
     assert len(events) == 1
     assert events[0].message == "Сессия отозвана при выходе пользователя"
     assert events[0].__dict__["session_id"] == refresh.split(".", 1)[0]

@@ -1,9 +1,12 @@
+import asyncio
 import gc
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
+import asyncpg
 import uvicorn
+from aiip_kit.outbox.relay import OutboxRelay
 from dishka import make_async_container
 from dishka.integrations.fastapi import FastapiProvider
 from dishka.integrations.fastapi import setup_dishka as setup_fastapi_dishka
@@ -28,7 +31,7 @@ from src.core.di import (
     SecurityProvider,
 )
 from src.core.logging import setup_logging
-from src.core.metrics import MetricsMiddleware
+from src.core.metrics.http import MetricsMiddleware
 from src.core.middleware import RequestLoggingMiddleware
 from src.core.security.origin import OriginMiddleware
 from src.core.security.service import SecurityService
@@ -48,6 +51,18 @@ container = make_async_container(
 )
 
 
+async def run_outbox(relay: OutboxRelay, stop: asyncio.Event) -> None:
+    try:
+        dsn = cfg.database.async_database_url.replace("+asyncpg", "", 1)
+        await relay.run(stop, listen_dsn=dsn)
+    except asyncpg.PostgresError, OSError, TimeoutError:
+        log.warning(
+            "Нет соединения для уведомлений outbox; продолжаю с опросом",
+            extra={"event": "outbox.listen_unavailable"},
+        )
+        await relay.run(stop)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging(cfg.logging.level)
@@ -63,8 +78,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # перестаёт их обходить, паузы event loop под нагрузкой — ~20 мс вместо ~150
         gc.collect()
         gc.freeze()
+        stop = asyncio.Event()
+        relay_task = asyncio.create_task(run_outbox(await container.get(OutboxRelay), stop))
         log.info("Сервис готов принимать запросы", extra={"event": "service.started"})
-        yield
+        try:
+            yield
+        finally:
+            stop.set()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(relay_task, timeout=cfg.rabbitmq.publish_timeout_seconds)
     finally:
         log.info("Сервис останавливается", extra={"event": "service.stopping"})
         await container.close()

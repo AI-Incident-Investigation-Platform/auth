@@ -9,14 +9,13 @@ from src.api.exc.oauth import (
     GrantTypeUnsupportedError,
     ScopeForbiddenError,
 )
-from src.api.oauth.dto import IssuedServiceToken
+from src.api.oauth.dto import IssuedServiceToken, OAuthTokenForm
+from src.api.oauth.enums import GrantType
 from src.config import cfg
 from src.core.db.uow import UnitOfWork
 from src.core.security.service import SecurityService
 
 log = logging.getLogger(__name__)
-
-CLIENT_CREDENTIALS = "client_credentials"
 
 
 class OAuthService:
@@ -26,13 +25,7 @@ class OAuthService:
         self._uow = uow
         self._security = security
 
-    async def issue(
-        self,
-        authorization: str | None,
-        grant_type: str | None,
-        audience: str | None,
-        scope: str | None,
-    ) -> IssuedServiceToken:
+    async def issue(self, authorization: str | None, form: OAuthTokenForm) -> IssuedServiceToken:
         """Токен на один вызываемый сервис; без `scope` — все scope, разрешённые для него.
 
         Raises:
@@ -49,25 +42,29 @@ class OAuthService:
             or not SecurityService.verify_token(secret, client.secret_digest)
         ):
             raise ClientCredentialsInvalidError({"client_id": client_id})
-        if grant_type != CLIENT_CREDENTIALS:
-            raise GrantTypeUnsupportedError({"grant_type": grant_type})
-        if not audience:
+        if form.grant_type != GrantType.CLIENT_CREDENTIALS:
+            raise GrantTypeUnsupportedError({"grant_type": form.grant_type})
+        if not form.audience:
             raise AudienceMissingError
-        allowed = client.grants.get(audience)
+        allowed = client.grants.get(form.audience)
         if allowed is None:
             raise AudienceForbiddenError(
-                {"client_id": client_id, "audience": audience}, {"audience": audience}
+                {"client_id": client_id, "audience": form.audience}, {"audience": form.audience}
             )
-        requested = set((scope or "").split()) or set(allowed)
+        requested = set((form.scope or "").split()) or set(allowed)
         if denied := sorted(requested - set(allowed)):
             raise ScopeForbiddenError(
-                {"client_id": client_id, "audience": audience, "scopes": denied},
+                {"client_id": client_id, "audience": form.audience, "scopes": denied},
                 {"scopes": denied},
             )
-        token = self._security.issue_service_token(client_id, audience, requested)
+        token = self._security.issue_service_token(client_id, form.audience, requested)
         log.debug(
             "Выдан служебный токен",
-            extra={"event": "oauth.token_issued", "client_id": client_id, "audience": audience},
+            extra={
+                "event": "oauth.token_issued",
+                "client_id": client_id,
+                "audience": form.audience,
+            },
         )
         return IssuedServiceToken(
             access_token=token,

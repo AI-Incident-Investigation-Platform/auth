@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import Any
 
 import aio_pika
+from aiip_kit.messaging.message import MessageV1
+from aiip_kit.outbox.relay import OutboxRelay
 from aio_pika.abc import AbstractConnection, AbstractQueue
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Response
@@ -64,9 +66,20 @@ class Mailbox(CapturedQueue):
 class UserEvents(CapturedQueue):
     """На месте сервиса users: события о пользователях."""
 
-    async def next_event(self, timeout: float = 5) -> dict[str, Any]:
+    def __init__(
+        self, connection: AbstractConnection, queue: AbstractQueue, relay: OutboxRelay
+    ) -> None:
+        super().__init__(connection, queue)
+        self._relay = relay
+
+    async def next_event(self, timeout: float = 5) -> MessageV1:
+        # ASGITransport не запускает lifespan и фоновый relay.
+        while await self._relay.run_once():
+            pass
         message = await self.next_message(timeout)
-        body: dict[str, Any] = json.loads(message.body)
+        body = MessageV1.model_validate_json(message.body)
+        assert message.message_id == str(body.message_id)
+        assert message.type == body.type
         return body
 
 

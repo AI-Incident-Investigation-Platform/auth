@@ -1,3 +1,5 @@
+import logging
+
 from src.core.errors import (
     ConflictError,
     GoneError,
@@ -36,6 +38,8 @@ class InvalidRefreshTokenError(UnauthenticatedError):
 class RefreshTokenReusedError(UnauthenticatedError):
     code = "auth.refresh_token_reused"
     message = "Сессия отозвана, войдите заново"
+    log_level = logging.WARNING
+    log_message = "Обнаружено повторное использование refresh-токена. Сессия отозвана"
 
 
 class AccountNotFoundError(UnauthenticatedError):

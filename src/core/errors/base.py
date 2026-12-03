@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Mapping
 from typing import ClassVar
 
@@ -8,6 +9,10 @@ class AppError(Exception):
     code: ClassVar[str] = "app.error"
     message: ClassVar[str] = "Ошибка приложения"
     layer: ClassVar[ErrorLayer | None] = None
+    # Параметры логирования: уровень и текст сообщения. Переопределяются
+    # подклассами, когда ошибка требует иной заметности в логе.
+    log_level: ClassVar[int] = logging.ERROR
+    log_message: ClassVar[str | None] = None
 
     def __init__(
         self,
@@ -27,6 +32,7 @@ class AppError(Exception):
 
 class DomainError(AppError):
     layer = ErrorLayer.DOMAIN
+    log_level = logging.INFO
 
 
 class NotFoundError(DomainError):
@@ -62,7 +68,7 @@ class RateLimitedError(DomainError):
 
 
 class UnauthenticatedError(AppError):
-    pass
+    log_level = logging.INFO
 
 
 class CoreError(AppError):
@@ -71,6 +77,7 @@ class CoreError(AppError):
 
 class IntegrationError(AppError):
     layer = ErrorLayer.INTEGRATION
+    log_level = logging.WARNING
 
 
 class IntegrationUnavailableError(IntegrationError):
@@ -87,6 +94,7 @@ class IntegrationBadResponseError(IntegrationError):
 
 class PersistenceError(AppError):
     layer = ErrorLayer.DB
+    log_level = logging.WARNING
 
 
 class PersistenceUnavailableError(PersistenceError):
@@ -101,6 +109,7 @@ class OverloadedError(AppError):
     """Сервис сейчас не принимает работу, клиент повторяет запрос позже."""
 
     layer = ErrorLayer.CORE
+    log_level = logging.WARNING
 
 
 class InternalError(AppError):

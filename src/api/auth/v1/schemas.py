@@ -1,8 +1,10 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field
+
+from src.api.auth.enums import DeliveryStatus
 
 type NormalizedEmail = Annotated[EmailStr, Field(max_length=254), AfterValidator(str.lower)]
 type ChallengeId = Annotated[str, Field(pattern=r"^ch_[A-Za-z0-9_-]{20,120}$")]
@@ -39,7 +41,7 @@ class OtpResendRequest(BaseModel):
 class LoginChallengeResponse(BaseModel):
     challenge_id: str
     masked_email: str
-    delivery_status: Literal["queued"] = "queued"
+    delivery_status: DeliveryStatus = DeliveryStatus.QUEUED
     expires_in: int
     resend_after: int
 
@@ -48,14 +50,14 @@ class EmailChangeChallengeResponse(BaseModel):
     challenge_id: str
     masked_email: str
     masked_new_email: str
-    delivery_status: Literal["queued"] = "queued"
+    delivery_status: DeliveryStatus = DeliveryStatus.QUEUED
     expires_in: int
     resend_after: int
 
 
 class OtpResendResponse(BaseModel):
     challenge_id: str
-    delivery_status: Literal["queued"] = "queued"
+    delivery_status: DeliveryStatus = DeliveryStatus.QUEUED
     expires_in: int
     resend_after: int
 

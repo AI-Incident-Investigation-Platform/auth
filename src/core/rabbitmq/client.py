@@ -63,7 +63,7 @@ class RabbitmqClient:
                     self._channel = await connection.channel(
                         publisher_confirms=True, on_return_raises=True
                     )
-                except BaseException:
+                except Exception:
                     await connection.close()
                     raise
                 self._connection = connection

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Сервис входа и регистрации AIIP"
 requires-python = ">=3.14"
 dependencies = [
+    "aiip-kit",
     "aio-pika>=10.2.1",
     "alembic>=1.20.0",
     "asyncpg>=0.32.0",
@@ -28,7 +29,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "aiip-kit",
     "httpx>=0.28.1",
     "mypy>=2.4.0",
     "pytest>=9.1.1",

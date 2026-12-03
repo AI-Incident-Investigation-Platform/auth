@@ -57,7 +57,8 @@ class OtpChallenges:
     async def register_send(self, email: str) -> SendCount:
         email_hash = hashlib.sha256(email.encode()).hexdigest()
         count, ttl = await self._cache.increment(
-            f"{cfg.cache.key_prefix}otp-sends:{email_hash}", ttl_seconds=3600
+            f"{cfg.cache.key_prefix}otp-sends:{email_hash}",
+            ttl_seconds=cfg.auth.otp_sends_quota_window_seconds,
         )
         return SendCount(count=count, resets_in_seconds=ttl)
 

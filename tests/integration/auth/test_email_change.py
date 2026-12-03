@@ -68,9 +68,13 @@ async def test_email_change_needs_both_codes_and_closes_other_sessions(
     assert new.body["to"] == "new@example.com"
     assert confirmed.status_code == 200
     assert confirmed.json()["email"] == "new@example.com"
-    assert event["type"] == "user.email_changed"
-    assert event["user_id"] == registered["user_id"]
-    assert event["email"] == "new@example.com"
+    assert event.type == "user.email_changed"
+    assert event.data == {
+        "user_id": registered.data["user_id"],
+        "email": "new@example.com",
+        "source_version": 2,
+    }
+    assert event.aggregate_version == 2
     assert notice.body["template"] == "auth.email_changed"
     assert notice.body["to"] == account.email
     assert notice.body["params"] == {"new_email": "new@example.com"}

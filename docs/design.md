@@ -24,20 +24,20 @@
   аккаунтов нет. Параллельные `verify` двух регистраций одной почты
   создают одного пользователя: второй ловит `uq_users_email` и получает
   `409 auth.email_taken`.
-- **Событие `user.registered`** публикуется в topic exchange `auth.events`
-  до commit, `mandatory` и с подтверждением брокера: не подтверждено —
-  аккаунт не создаётся, `503 events.unavailable`. Так у пользователя всегда
-  будет профиль в `users`. Обратный сбой — событие ушло, а commit не
-  прошёл — оставляет в `users` профиль без аккаунта; войти в него нельзя.
+- **Событие `user.registered`** записывается в `outbox` в транзакции
+  регистрации. Фоновый relay после commit публикует его в topic exchange
+  `auth.events` с подтверждением брокера и повторяет временные отказы.
 - **Смена почты** — под блокировкой строки пользователя: почта меняется,
   остальные живые сессии отзываются вместе с пропусками в кэше,
-  `user.email_changed` публикуется до commit. Письмо старой почте — после
+  `user.email_changed` записывается в той же транзакции. Письмо старой почте — после
   commit и без отката при сбое: почта уже сменена.
 - **Лимит писем** — счётчик `auth:otp-sends:<sha256(email)>` на час.
   Лимита по IP нет: на маке у всех запросов один адрес балансировщика.
 - **Письмо** — задача `auth.login_code`, `auth.register_code`,
   `auth.email_change_current_code` или `auth.email_change_new_code` в
-  exchange `email` (direct, durable) с routing key `send.transactional`:
+  exchange `email` (direct, durable) с routing key `send.urgent` (коды
+  обгоняют остальные письма; смена почты уведомлением —
+  `send.transactional`):
   `message_id`, `to`, `locale`, `params` (`code`, `expires_in`, у смены
   почты на текущий адрес — `new_email`), `created_at`, `expires_at`,
   `collapse_key` `<шаблон>:<email>` (новый код на тот же адрес снимает
@@ -99,7 +99,8 @@
   выключается. Новый вызов между сервисами — строка в реестре и выкатка
   `auth`.
 - Секрет выдаёт `make client name=<клиент>` (в поде `auth`): печатает
-  фрагмент `[service_auth]` для `config.toml` клиента, в БД остаётся
+  фрагмент `[auth]` для `config.toml` клиента — секция с `client_id` и
+  `client_secret` называется так во всех сервисах, — в БД остаётся
   SHA-256 секрета. Повторно — только `ROTATE=1`, старый секрет сразу
   перестаёт действовать. Секрет — 256 случайных бит, поэтому медленный хэш
   не нужен.
@@ -111,7 +112,9 @@ src/
 ├── main.py              сборка: DI, lifespan (конфиг → ключ), middleware, роутеры, ошибки, трейсинг
 ├── config/              Config (pydantic-settings), доступ через `from src.config import cfg`
 ├── api/
-│   ├── auth/            service.py и dto.py общие для всех версий
+│   ├── auth/            dto.py и enums.py общие для всех версий
+│   │   ├── services/    по классу на файл: auth_service.py, session_service.py, otp_service.py, email_change_service.py
+│   │   ├── utils/       чистые функции домена: mask_email, seconds_until
 │   │   └── v1/          HTTP-форма v1: router, schemas, cookies — регистрация, вход, смена почты, refresh, logout, /me
 │   ├── health/          /health и /ready вне /api
 │   ├── jwks/            /.well-known/jwks.json вне /api, без версии
@@ -133,6 +136,14 @@ src/
 Тесты: `tests/unit` без внешних зависимостей, `tests/integration` —
 Postgres, Dragonfly и RabbitMQ в Testcontainers.
 
+Домен auth держит несколько сервисов по обязанности, каждый — свой модуль:
+вход и профиль (`auth_service.py`, `AuthService`), сессии (`session_service.py`,
+`SessionService`), коды из письма (`otp_service.py`, `OtpService`) и смена почты
+(`email_change_service.py`, `EmailChangeService`). Роутер выбирает сервис по смыслу
+ручки, а не получает один общий. `OtpService` и `SessionService` —
+внутренние для домена: `AuthService` и `EmailChangeService` собирают из них
+свои сценарии.
+
 ## Версии API
 
 Публичный путь — `/api/v<N>/auth/...`, как в контракте продукта (12 §3).
@@ -141,7 +152,7 @@ Postgres, Dragonfly и RabbitMQ в Testcontainers.
   совместимо: новое поле опционально, старые не удаляются и не меняют
   смысл. Ломающее изменение — новая версия.
 - Версия живёт только в HTTP-слое: `src/api/auth/v<N>/` — router, schemas,
-  cookies. `AuthService`, DTO и `core/` версий не знают, поэтому две версии
+  cookies. Сервисы домена, DTO и `core/` версий не знают, поэтому две версии
   одновременно — это два роутера над одним use-case.
 - Корневой роутер собирает `/api` → `/v<N>` → домены. У каждой версии свой
   путь в Ingress, неизвестная версия отвечает 404 на gateway.
@@ -251,9 +262,12 @@ Postgres, Dragonfly и RabbitMQ в Testcontainers.
 - **Смена почты двумя кодами** (2026-10-30): почта и есть аккаунт, и одной
   украденной сессии не должно хватать, чтобы его увести. Отброшен один код
   на новую почту с письмом-предупреждением на старую.
-- **Событие до commit, а не outbox** (2026-10-30): подтверждение брокера
-  уже есть у писем, отдельная таблица outbox и её разборщик — лишний
-  процесс. Цена — редкий профиль без аккаунта в `users` при сбое commit.
+- **Outbox для `user.*`** (AUTH-1): событие и изменение аккаунта фиксируются
+  вместе, сбой брокера задерживает только доставку. `MessageV1` несёт
+  `user_id`, `email`, `source_version`; версия почты начинается с 1 и
+  растёт под блокировкой строки. Сначала обновляются все реплики `users`,
+  способные принять оба формата, затем `auth`. Письма с кодами по-прежнему
+  публикуются напрямую и ждут подтверждения независимо от relay.
 - **Сессия только в HttpOnly-куках** (2026-10-27): токен недоступен JS, так
   что XSS не может его унести; WebSocket авторизуется той же кукой. Цена —
   CSRF-защита по `Origin` на каждом изменяющем запросе. Отброшен access в

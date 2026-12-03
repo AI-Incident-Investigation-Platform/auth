@@ -7,6 +7,7 @@ from opentelemetry import propagate
 
 from src.config import cfg
 from src.core.email.dto import EmailLetter
+from src.core.email.enums import EmailTemplate
 from src.core.email.exc import EmailTimeoutError, EmailUnavailableError
 from src.core.rabbitmq.client import RabbitmqClient
 from src.core.rabbitmq.exc import RabbitmqTimeoutError, RabbitmqUnavailableError
@@ -53,9 +54,16 @@ class EmailService:
                 cfg.email.exchange,
                 aio_pika.ExchangeType.DIRECT,
                 message,
-                cfg.email.transactional_routing_key,
+                self._routing_key(letter.template),
             )
         except RabbitmqTimeoutError as exc:
             raise EmailTimeoutError({"template": letter.template.value}) from exc
         except RabbitmqUnavailableError as exc:
             raise EmailUnavailableError({"template": letter.template.value}) from exc
+
+    @staticmethod
+    def _routing_key(template: EmailTemplate) -> str:
+        """Коды идут потоком email.urgent и обгоняют очередь приглашений."""
+        if template == EmailTemplate.EMAIL_CHANGED:
+            return cfg.email.transactional_routing_key
+        return cfg.email.urgent_routing_key

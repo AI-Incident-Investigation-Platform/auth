@@ -299,7 +299,7 @@ domain = "auth"
 
 [[scenario]]
 id = "AUTH-REGISTER-002"
-title = "Событие регистрации не подтверждено брокером — 503, аккаунт и сессия не созданы"
+title = "Неподтверждённое событие регистрации остаётся в outbox и доставляется после восстановления маршрута"
 layer = "integration"
 domain = "auth"
 
@@ -380,6 +380,18 @@ id = "OAUTH-003"
 title = "Реестр: клиенты и права — из файла, клиент вне реестра выключается; секрет выдаётся один раз, повторно — только ротацией"
 layer = "integration"
 domain = "oauth"
+
+[[scenario]]
+id = "EMAIL-001"
+title = "Код входа публикуется в поток send.urgent и обгоняет остальные письма"
+layer = "unit"
+domain = "email"
+
+[[scenario]]
+id = "EMAIL-002"
+title = "Уведомление о смене почты публикуется в поток send.transactional"
+layer = "unit"
+domain = "email"
 
 [[scenario]]
 id = "SERVICE-CLIENTS-001"

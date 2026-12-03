@@ -1,8 +1,8 @@
 from dishka import Provider, Scope, provide
 from fastapi import Request
 
+from src.api.auth.v1.cookies import ACCESS_COOKIE
 from src.core.security.dto import CurrentUser
-from src.core.security.enums import AuthCookie
 from src.core.security.live_sessions import LiveSessions
 from src.core.security.otp_challenges import OtpChallenges
 from src.core.security.service import SecurityService, SessionAuthenticator
@@ -19,5 +19,5 @@ class SecurityProvider(Provider):
         self, request: Request, authenticator: SessionAuthenticator
     ) -> CurrentUser:
         return await authenticator.authenticate(
-            request.headers.get("authorization"), request.cookies.get(AuthCookie.ACCESS_TOKEN)
+            request.headers.get("authorization"), request.cookies.get(ACCESS_COOKIE)
         )

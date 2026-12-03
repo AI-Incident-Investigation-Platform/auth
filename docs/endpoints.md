@@ -95,7 +95,6 @@ Gateway ограничивает весь `/api/v1/auth`: 10 запросов/с
 | `auth.email_not_registered` | 404 | `login` на почту без аккаунта |
 | `auth.email_taken` | 409 | `register`, `email/change` или их подтверждение на занятую почту |
 | `auth.email_unchanged` | 422 | `email/change` на текущую почту |
-| `events.unavailable`, `events.timeout` | 503, 504 | брокер не подтвердил событие о пользователе; регистрация или смена почты не выполнены |
 | `auth.otp_rate_limited` | 429 | лимит писем на email, повтор раньше интервала или сверх лимита; заголовок `Retry-After` |
 | `email.unavailable`, `email.timeout` | 503, 504 | брокер недоступен или задачу некому принять; письмо не отправлено |
 | `security.origin_forbidden` | 403 | изменяющий запрос без разрешённого `Origin` |
