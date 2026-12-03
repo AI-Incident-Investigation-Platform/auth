@@ -2,11 +2,12 @@
         format lint lint-fix typecheck check test test-integration test-all
 
 SRC := src tests
+SHELL := /bin/bash
 BUILD := BUILDX_NO_DEFAULT_ATTESTATIONS=1
 CLUSTER := aiip
 CONTEXT := k3d-$(CLUSTER)
 KUBECTL := kubectl --context $(CONTEXT) -n apps
-IMAGE := aiip-auth:$(shell date +%Y%m%d%H%M%S)
+TAG_FILE := .image-tag
 ON_HOST := DATABASE__POSTGRES_HOST=localhost CACHE__HOST=localhost \
            RABBITMQ__URL=$$(sed -n 's|^url = "\(amqp://[^@]*@\)[^:/]*\(.*\)"|\1localhost\2|p' config.toml) \
            TRACING__OTLP_ENDPOINT=http://localhost:4318
@@ -89,8 +90,12 @@ ps:
 	@$(KUBECTL) get pods -l app=auth -o wide
 
 build:
-	$(BUILD) docker build -q --build-arg SERVICE_VERSION=$(lastword $(subst :, ,$(IMAGE))) -t $(IMAGE) . >/dev/null
-	k3d image import $(IMAGE) -c $(CLUSTER)
+	@set -euo pipefail; \
+	TAG=aiip-auth:$$(date +%Y%m%d%H%M%S); \
+	$(BUILD) docker build -q --build-arg SERVICE_VERSION=$${TAG##*:} -t $$TAG . >/dev/null; \
+	k3d image import $$TAG -c $(CLUSTER); \
+	echo $$TAG > $(TAG_FILE); \
+	echo "собран $$TAG"
 
 secret:
 	@test -f config.toml -a -f keys/private.pem || { echo "нужны config.toml и keys/private.pem: make config keys"; exit 1; }
@@ -98,13 +103,23 @@ secret:
 		--dry-run=client -o yaml | $(KUBECTL) apply -f - >/dev/null
 
 migrate-job:
-	@$(KUBECTL) delete job auth-migrate --ignore-not-found >/dev/null
-	@sed 's|aiip-auth:latest|$(IMAGE)|' k8s/migrate.yaml | $(KUBECTL) apply -f - >/dev/null
-	@$(KUBECTL) wait --for=condition=complete job/auth-migrate --timeout=120s || { $(KUBECTL) logs job/auth-migrate; exit 1; }
+	@test -f $(TAG_FILE) || { echo "нет $(TAG_FILE): сначала make build"; exit 1; }
+	@grep -q "aiip-auth:latest" k8s/migrate.yaml || { echo "в k8s/migrate.yaml нет aiip-auth:latest — замена образа не сработает"; exit 1; }
+	@set -euo pipefail; \
+	IMAGE=$$(cat $(TAG_FILE)); \
+	docker image inspect "$$IMAGE" >/dev/null; \
+	$(KUBECTL) delete job auth-migrate --ignore-not-found >/dev/null; \
+	sed "s|aiip-auth:latest|$$IMAGE|" k8s/migrate.yaml | $(KUBECTL) apply -f - >/dev/null; \
+	$(KUBECTL) wait --for=condition=complete job/auth-migrate --timeout=120s || { $(KUBECTL) logs job/auth-migrate; exit 1; }
 
 deploy:
-	kubectl kustomize k8s | sed 's|aiip-auth:latest|$(IMAGE)|' | kubectl --context $(CONTEXT) apply -f -
-	@$(KUBECTL) rollout status deploy/auth --timeout=150s || { echo "новые поды не стали готовы, откатываю"; $(KUBECTL) rollout undo deploy/auth; exit 1; }
+	@test -f $(TAG_FILE) || { echo "нет $(TAG_FILE): сначала make build"; exit 1; }
+	@grep -q "aiip-auth:latest" k8s/auth.yaml || { echo "в k8s/auth.yaml нет aiip-auth:latest — замена образа не сработает"; exit 1; }
+	@set -euo pipefail; \
+	IMAGE=$$(cat $(TAG_FILE)); \
+	docker image inspect "$$IMAGE" >/dev/null; \
+	kubectl kustomize k8s | sed "s|aiip-auth:latest|$$IMAGE|" | kubectl --context $(CONTEXT) apply -f -; \
+	$(KUBECTL) rollout status deploy/auth --timeout=150s || { echo "новые поды не стали готовы, откатываю"; $(KUBECTL) rollout undo deploy/auth; exit 1; }
 
 logs:
 	$(KUBECTL) logs -l app=auth --prefix --tail=100 -f
