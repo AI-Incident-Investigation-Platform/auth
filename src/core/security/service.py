@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from jwt.algorithms import RSAAlgorithm
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.context import bind_log_identity
 from src.core.security.dto import (
     AccessTokenClaims,

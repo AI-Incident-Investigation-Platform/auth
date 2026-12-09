@@ -3,9 +3,9 @@ from collections.abc import AsyncIterator
 from dishka import Provider, Scope, provide
 from redis.asyncio import Redis
 
-from src.config import cfg
 from src.core.cache.client import CacheClient
 from src.core.cache.service import CacheService
+from src.core.config import cfg
 
 
 class CacheProvider(Provider):

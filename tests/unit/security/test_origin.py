@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from src.api.exc.handler import ApiErrorHandler
-from src.config import cfg
+from src.core.config import cfg
 from src.core.security.origin import OriginMiddleware
 
 

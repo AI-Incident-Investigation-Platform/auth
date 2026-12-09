@@ -1,8 +1,8 @@
 from collections.abc import Collection
 from uuid import UUID
 
-from src.config import cfg
 from src.core.cache.service import CacheService
+from src.core.config import cfg
 
 
 class LiveSessions:

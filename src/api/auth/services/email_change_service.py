@@ -10,7 +10,7 @@ from src.api.exc.auth import (
     EmailTakenError,
     EmailUnchangedError,
 )
-from src.config import cfg
+from src.core.config import cfg
 from src.core.db.dto.user import UserDTO
 from src.core.db.exc import IntegrityViolationError
 from src.core.db.uow import UnitOfWork

@@ -3,8 +3,8 @@ import json
 from datetime import datetime
 from uuid import UUID
 
-from src.config import cfg
 from src.core.cache.service import CacheService
+from src.core.config import cfg
 from src.core.security.dto import OtpChallenge, SendCount
 from src.core.security.enums import OtpPurpose
 

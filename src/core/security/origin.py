@@ -5,7 +5,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.security.exc import OriginForbiddenError
 
 

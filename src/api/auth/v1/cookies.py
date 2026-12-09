@@ -1,7 +1,7 @@
 from fastapi import Response
 
 from src.api.auth.dto import IssuedTokens
-from src.config import cfg
+from src.core.config import cfg
 
 ACCESS_COOKIE = "access_token"
 _REFRESH_COOKIE = "refresh_token"

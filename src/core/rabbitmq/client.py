@@ -4,7 +4,7 @@ import aio_pika
 from aio_pika.abc import AbstractChannel, AbstractExchange, AbstractRobustConnection
 from aio_pika.exceptions import AMQPError, DeliveryError, PublishError
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.rabbitmq.exc import RabbitmqTimeoutError, RabbitmqUnavailableError
 
 

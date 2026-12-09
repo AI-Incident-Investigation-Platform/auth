@@ -33,7 +33,7 @@ async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
 
 @pytest.fixture
 async def mailbox(app: FastAPI) -> AsyncIterator[Mailbox]:
-    from src.config import cfg
+    from src.core.config import cfg
 
     connection = await aio_pika.connect(cfg.rabbitmq.url)
     channel = await connection.channel()
@@ -51,7 +51,7 @@ async def mailbox(app: FastAPI) -> AsyncIterator[Mailbox]:
 @pytest.fixture(autouse=True)
 async def user_events(app: FastAPI) -> AsyncIterator[UserEvents]:
     """Получатель событий outbox на месте users."""
-    from src.config import cfg
+    from src.core.config import cfg
     from src.main import container
 
     connection = await aio_pika.connect(cfg.rabbitmq.url)

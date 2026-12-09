@@ -11,7 +11,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.db.models import User, outbox
 from src.core.security.dto import OtpChallenge
 from src.core.security.otp_challenges import OtpChallenges

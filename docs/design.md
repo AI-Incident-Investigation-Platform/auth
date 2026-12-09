@@ -110,7 +110,6 @@
 ```
 src/
 ├── main.py              сборка: DI, lifespan (конфиг → ключ), middleware, роутеры, ошибки, трейсинг
-├── config/              Config (pydantic-settings), доступ через `from src.config import cfg`
 ├── api/
 │   ├── auth/            dto.py и enums.py общие для всех версий
 │   │   ├── services/    по классу на файл: auth_service.py, session_service.py, otp_service.py, email_change_service.py
@@ -121,6 +120,7 @@ src/
 │   ├── metrics/         /metrics вне /api
 │   └── exc/             ApiErrorHandler и ошибки домена auth
 └── core/
+    ├── config/          Config (pydantic-settings), доступ через `from src.core.config import cfg`
     ├── admission/       предел одновременных запросов пода → 503 с Retry-After
     ├── errors/          категории ошибок, ErrorReport
     ├── db/              модели user и session, DTO, репозитории, UnitOfWork

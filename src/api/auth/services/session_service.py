@@ -4,7 +4,7 @@ from uuid import UUID
 
 from src.api.auth.dto import IssuedTokens
 from src.api.exc.auth import InvalidRefreshTokenError, RefreshTokenReusedError
-from src.config import cfg
+from src.core.config import cfg
 from src.core.context import bind_log_identity
 from src.core.db.models.session import Session
 from src.core.db.uow import UnitOfWork

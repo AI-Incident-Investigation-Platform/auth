@@ -4,9 +4,9 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from src.config import cfg
 from src.core.admission.exc import ServiceOverloadedError
 from src.core.admission.metrics import ADMISSION_CAPACITY
+from src.core.config import cfg
 from src.core.metrics import UNOBSERVED_PATHS
 
 

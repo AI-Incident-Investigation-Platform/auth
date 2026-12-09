@@ -7,8 +7,8 @@ from pydantic import BaseModel
 
 from src.api.exc import handler
 from src.api.exc.handler import ApiErrorHandler
-from src.config import cfg
 from src.core import middleware
+from src.core.config import cfg
 from src.core.errors import ConflictError, GoneError, OverloadedError, RateLimitedError
 from src.core.middleware import RequestLoggingMiddleware
 

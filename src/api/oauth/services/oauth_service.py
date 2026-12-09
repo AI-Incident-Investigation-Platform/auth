@@ -11,7 +11,7 @@ from src.api.exc.oauth import (
 )
 from src.api.oauth.dto import IssuedServiceToken, OAuthTokenForm
 from src.api.oauth.enums import GrantType
-from src.config import cfg
+from src.core.config import cfg
 from src.core.db.uow import UnitOfWork
 from src.core.security.service import SecurityService
 

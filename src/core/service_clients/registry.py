@@ -1,7 +1,7 @@
 import tomllib
 from pathlib import Path
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.service_clients.exc import RegistryInvalidError
 
 type Grants = dict[str, frozenset[str]]

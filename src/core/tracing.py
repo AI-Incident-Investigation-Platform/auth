@@ -9,7 +9,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.config import cfg
+from src.core.config import cfg
 
 
 def setup_tracing(app: FastAPI, engine: AsyncEngine) -> None:

@@ -3,7 +3,7 @@ import time
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.context import REQUEST_ID_HEADER, get_span_id, get_trace_id, log_context
 from src.core.metrics import UNOBSERVED_PATHS
 

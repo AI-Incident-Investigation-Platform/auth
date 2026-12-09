@@ -1,7 +1,7 @@
 from aiip_kit.messaging.message import MessageV1
 from aiip_kit.messaging.topology import Destination
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.db.models.user import User
 from src.core.db.uow import UnitOfWork
 from src.core.events.enums import UserEventType

@@ -6,8 +6,8 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from src.api.exc.handler import ApiErrorHandler
-from src.config import cfg
 from src.core.admission.middleware import AdmissionMiddleware
+from src.core.config import cfg
 from src.core.middleware import RequestLoggingMiddleware
 
 

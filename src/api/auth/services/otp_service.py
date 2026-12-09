@@ -12,7 +12,7 @@ from src.api.exc.auth import (
     OtpInvalidError,
     OtpRateLimitedError,
 )
-from src.config import cfg
+from src.core.config import cfg
 from src.core.email.dto import EmailLetter
 from src.core.email.enums import EmailTemplate
 from src.core.email.service import EmailService

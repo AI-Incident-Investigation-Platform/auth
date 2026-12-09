@@ -1,7 +1,7 @@
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.db.error_translation import DatabaseErrorTranslator, TranslatingPool
 
 engine = create_async_engine(

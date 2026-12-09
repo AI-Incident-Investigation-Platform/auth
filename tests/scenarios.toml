@@ -398,3 +398,8 @@ id = "SERVICE-CLIENTS-001"
 title = "Реестр service_clients.toml читается: у каждого клиента audience и scopes"
 layer = "unit"
 domain = "service_clients"
+[[scenario]]
+id = "ARCH-LAYOUT-001"
+title = "Конфиг находится в core и загружает TOML из корня репозитория"
+layer = "unit"
+domain = "architecture"

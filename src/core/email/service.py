@@ -5,7 +5,7 @@ from uuid import uuid7
 import aio_pika
 from opentelemetry import propagate
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.email.dto import EmailLetter
 from src.core.email.enums import EmailTemplate
 from src.core.email.exc import EmailTimeoutError, EmailUnavailableError

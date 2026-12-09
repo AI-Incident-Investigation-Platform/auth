@@ -6,7 +6,7 @@ from aiip_kit.outbox.relay import OutboxRelay, RelaySettings
 from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.db.models import outbox
 from src.core.email.service import EmailService
 from src.core.events.service import UserEventsService

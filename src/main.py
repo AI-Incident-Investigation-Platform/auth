@@ -17,9 +17,9 @@ from src.api.exc.handler import ApiErrorHandler
 from src.api.health.router import router as health_router
 from src.api.jwks.router import router as jwks_router
 from src.api.metrics.router import router as metrics_router
-from src.config import cfg
-from src.config.exc import ConfigIncompleteError
 from src.core.admission.middleware import AdmissionMiddleware
+from src.core.config import cfg
+from src.core.config.exc import ConfigIncompleteError
 from src.core.db.db import engine
 from src.core.di import (
     AuthProvider,

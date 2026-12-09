@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.serialization import (
 from jwt import PyJWK
 from jwt.utils import base64url_encode
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.security.dto import AccessTokenClaims
 from src.core.security.exc import (
     MalformedRefreshTokenError,

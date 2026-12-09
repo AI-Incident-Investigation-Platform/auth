@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from src.config import cfg
+from src.core.config import cfg
 from src.core.context import REQUEST_ID_HEADER, get_trace_id, log_context
 from src.core.errors import (
     AppError,
