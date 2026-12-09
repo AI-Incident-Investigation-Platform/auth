@@ -4,7 +4,6 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
-import asyncpg
 import uvicorn
 from aiip_kit.outbox.relay import OutboxRelay
 from dishka import make_async_container
@@ -51,18 +50,6 @@ container = make_async_container(
 )
 
 
-async def run_outbox(relay: OutboxRelay, stop: asyncio.Event) -> None:
-    try:
-        dsn = cfg.database.async_database_url.replace("+asyncpg", "", 1)
-        await relay.run(stop, listen_dsn=dsn)
-    except asyncpg.PostgresError, OSError, TimeoutError:
-        log.warning(
-            "Нет соединения для уведомлений outbox; продолжаю с опросом",
-            extra={"event": "outbox.listen_unavailable"},
-        )
-        await relay.run(stop)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging(cfg.logging.level)
@@ -79,7 +66,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         gc.collect()
         gc.freeze()
         stop = asyncio.Event()
-        relay_task = asyncio.create_task(run_outbox(await container.get(OutboxRelay), stop))
+        relay = await container.get(OutboxRelay)
+        relay_task = asyncio.create_task(relay.run(stop))
         log.info("Сервис готов принимать запросы", extra={"event": "service.started"})
         try:
             yield
