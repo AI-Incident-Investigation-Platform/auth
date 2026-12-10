@@ -33,21 +33,21 @@ class AuthService:
         sessions: SessionService,
         user_events: UserEventsService,
     ) -> None:
-        self._uow = uow
+        self.uow = uow
         self._otp = otp
         self._sessions = sessions
         self._user_events = user_events
 
     async def start_registration(self, email: str) -> LoginChallenge:
-        if await self._uow.users.get_by_email(email) is not None:
+        if await self.uow.users.get_by_email(email) is not None:
             raise EmailTakenError
-        await self._uow.rollback()
+        await self.uow.rollback()
         return self._otp.present(await self._otp.start(OtpPurpose.REGISTER, email))
 
     async def start_login(self, email: str) -> LoginChallenge:
-        if await self._uow.users.get_by_email(email) is None:
+        if await self.uow.users.get_by_email(email) is None:
             raise EmailNotRegisteredError
-        await self._uow.rollback()
+        await self.uow.rollback()
         return self._otp.present(await self._otp.start(OtpPurpose.LOGIN, email))
 
     async def verify_code(self, challenge_id: str, code: str, user_agent: str | None) -> SignedIn:
@@ -55,14 +55,14 @@ class AuthService:
         account_created = challenge.purpose == OtpPurpose.REGISTER
         if account_created:
             user = await self._register(challenge.email)
-        elif (found := await self._uow.users.get_by_email(challenge.email)) is not None:
+        elif (found := await self.uow.users.get_by_email(challenge.email)) is not None:
             user = found
         else:
             raise EmailNotRegisteredError
         session_id = uuid7()
         bind_log_identity(user.id, session_id)
         tokens = await self._sessions.open(user.id, session_id, user_agent)
-        await self._uow.commit()
+        await self.uow.commit()
         log.info(
             "Пользователь зарегистрировался" if account_created else "Пользователь вошёл по коду",
             extra={
@@ -75,7 +75,7 @@ class AuthService:
         return SignedIn(user=UserDTO.from_orm(user), tokens=tokens, account_created=account_created)
 
     async def get_me(self, current_user: CurrentUser) -> UserDTO:
-        user = await self._uow.users.get_by_id(current_user.user_id)
+        user = await self.uow.users.get_by_id(current_user.user_id)
         if user is None:
             raise AccountNotFoundError
         return UserDTO.from_orm(user)
@@ -83,8 +83,8 @@ class AuthService:
     async def _register(self, email: str) -> User:
         user = User(id=uuid7(), email=email)
         try:
-            self._uow.users.add(user)
-            await self._uow.flush()
+            self.uow.users.add(user)
+            await self.uow.flush()
         except IntegrityViolationError as exc:
             if exc.constraint != "uq_users_email":
                 raise

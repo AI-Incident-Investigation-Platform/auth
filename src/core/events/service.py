@@ -11,7 +11,7 @@ class UserEventsService:
     """Записывает событие о почте вместе с изменением аккаунта."""
 
     def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
+        self.uow = uow
 
     async def enqueue(self, event_type: UserEventType, user: User) -> None:
         message = MessageV1.event(
@@ -26,6 +26,4 @@ class UserEventsService:
             aggregate_id=user.id,
             aggregate_version=user.email_source_version,
         )
-        await self._uow.enqueue(
-            message, Destination(cfg.events.exchange, "topic", event_type.value)
-        )
+        await self.uow.enqueue(message, Destination(cfg.events.exchange, "topic", event_type.value))

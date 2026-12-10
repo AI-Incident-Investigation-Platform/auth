@@ -37,22 +37,22 @@ class EmailChangeService:
         email: EmailService,
         user_events: UserEventsService,
     ) -> None:
-        self._uow = uow
+        self.uow = uow
         self._otp = otp
         self._sessions = sessions
         self._email = email
         self._user_events = user_events
 
     async def start(self, current_user: CurrentUser, new_email: str) -> EmailChangeChallenge:
-        user = await self._uow.users.get_by_id(current_user.user_id)
+        user = await self.uow.users.get_by_id(current_user.user_id)
         if user is None:
             raise AccountNotFoundError
         if user.email == new_email:
             raise EmailUnchangedError
-        if await self._uow.users.get_by_email(new_email) is not None:
+        if await self.uow.users.get_by_email(new_email) is not None:
             raise EmailTakenError
         current_email = user.email
-        await self._uow.rollback()
+        await self.uow.rollback()
         challenge = await self._otp.start(
             OtpPurpose.EMAIL_CHANGE,
             current_email,
@@ -82,7 +82,7 @@ class EmailChangeService:
         )
         if challenge.new_email is None:
             raise InternalError({"purpose": challenge.purpose.value})
-        user = await self._uow.users.get_for_update(current_user.user_id)
+        user = await self.uow.users.get_for_update(current_user.user_id)
         if user is None:
             raise AccountNotFoundError
         if user.email != challenge.email:
@@ -91,14 +91,14 @@ class EmailChangeService:
         user.email = challenge.new_email
         user.email_source_version += 1
         try:
-            await self._uow.flush()
+            await self.uow.flush()
         except IntegrityViolationError as exc:
             if exc.constraint != "uq_users_email":
                 raise
             raise EmailTakenError from exc
         revoked = await self._sessions.revoke_other_sessions(user.id, current_user.session_id)
         await self._user_events.enqueue(UserEventType.EMAIL_CHANGED, user)
-        await self._uow.commit()
+        await self.uow.commit()
         log.info(
             "Почта пользователя изменена",
             extra={

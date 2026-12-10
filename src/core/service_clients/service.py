@@ -15,24 +15,24 @@ class ServiceClients:
     """Клиенты служебных токенов: применение реестра и выдача секретов."""
 
     def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
+        self.uow = uow
 
     async def sync(self, registry: dict[str, Grants]) -> None:
         """Приводит таблицу к реестру: права из файла, клиент вне реестра выключается."""
         existing = {
-            client.client_id: client for client in await self._uow.service_clients.list_for_update()
+            client.client_id: client for client in await self.uow.service_clients.list_for_update()
         }
         for client_id, grants in registry.items():
             stored = {audience: sorted(scopes) for audience, scopes in grants.items()}
             client = existing.pop(client_id, None)
             if client is None:
-                self._uow.service_clients.add(ServiceClient(client_id=client_id, grants=stored))
+                self.uow.service_clients.add(ServiceClient(client_id=client_id, grants=stored))
             else:
                 client.grants = stored
                 client.enabled = True
         for client in existing.values():
             client.enabled = False
-        await self._uow.commit()
+        await self.uow.commit()
         log.info(
             "Реестр клиентов служебных токенов применён",
             extra={
@@ -54,7 +54,7 @@ class ServiceClients:
         if client_id not in registry:
             raise ClientNotRegisteredError({"client_id": client_id})
         await self.sync(registry)
-        client = await self._uow.service_clients.get_for_update(client_id)
+        client = await self.uow.service_clients.get_for_update(client_id)
         if client is None:
             raise ClientNotRegisteredError({"client_id": client_id})
         if client.secret_digest is not None and not rotate:
@@ -62,7 +62,7 @@ class ServiceClients:
         secret = secrets.token_urlsafe(32)
         client.secret_digest = SecurityService.hash_token(secret)
         client.secret_issued_at = datetime.now(UTC)
-        await self._uow.commit()
+        await self.uow.commit()
         log.info(
             "Клиенту выдан секрет служебных токенов",
             extra={

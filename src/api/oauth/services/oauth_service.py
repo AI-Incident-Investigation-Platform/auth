@@ -22,7 +22,7 @@ class OAuthService:
     """Служебные токены по client credentials (`backend/decisions.md`, пункт 3)."""
 
     def __init__(self, uow: UnitOfWork, security: SecurityService) -> None:
-        self._uow = uow
+        self.uow = uow
         self._security = security
 
     async def issue(self, authorization: str | None, form: OAuthTokenForm) -> IssuedServiceToken:
@@ -34,7 +34,7 @@ class OAuthService:
             AudienceForbiddenError, ScopeForbiddenError: клиенту это не разрешено — 403.
         """
         client_id, secret = self._basic_credentials(authorization)
-        client = await self._uow.service_clients.get_by_id(client_id)
+        client = await self.uow.service_clients.get_by_id(client_id)
         if (
             client is None
             or not client.enabled

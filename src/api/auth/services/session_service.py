@@ -27,13 +27,13 @@ class SessionService:
     def __init__(
         self, uow: UnitOfWork, security: SecurityService, live_sessions: LiveSessions
     ) -> None:
-        self._uow = uow
+        self.uow = uow
         self._security = security
         self._live_sessions = live_sessions
 
     async def open(self, user_id: UUID, session_id: UUID, user_agent: str | None) -> IssuedTokens:
         refresh_token = self._security.issue_refresh_token(session_id)
-        self._uow.sessions.add(
+        self.uow.sessions.add(
             Session(
                 id=refresh_token.session_id,
                 user_id=user_id,
@@ -50,7 +50,7 @@ class SessionService:
     async def refresh(self, refresh_token: str | None) -> IssuedTokens:
         presented = self._parse_refresh_token(refresh_token)
         now = datetime.now(UTC)
-        session = await self._uow.sessions.get_for_update(presented.session_id)
+        session = await self.uow.sessions.get_for_update(presented.session_id)
         if session is not None:
             bind_log_identity(session.user_id, session.id)
         if session is None or session.revoked_at is not None or session.expires_at <= now:
@@ -65,9 +65,9 @@ class SessionService:
             )
         else:
             await self._revoke(session, now)
-            await self._uow.commit()
+            await self.uow.commit()
             raise RefreshTokenReusedError({"session_id": str(session.id)})
-        await self._uow.commit()
+        await self.uow.commit()
         log.debug(
             "Токены сессии обновлены"
             if tokens.refresh_token
@@ -88,7 +88,7 @@ class SessionService:
         except InvalidRefreshTokenError:
             return
         now = datetime.now(UTC)
-        session = await self._uow.sessions.get_for_update(presented.session_id)
+        session = await self.uow.sessions.get_for_update(presented.session_id)
         if session is None or session.revoked_at is not None:
             return
         if self._security.verify_token(
@@ -96,7 +96,7 @@ class SessionService:
         ) or self._is_neighbour_refresh(session, presented.secret, now):
             bind_log_identity(session.user_id, session.id)
             await self._revoke(session, now)
-            await self._uow.commit()
+            await self.uow.commit()
             log.info(
                 "Сессия отозвана при выходе пользователя",
                 extra={
@@ -108,7 +108,7 @@ class SessionService:
 
     async def revoke_other_sessions(self, user_id: UUID, keep_session_id: UUID) -> int:
         now = datetime.now(UTC)
-        sessions = await self._uow.sessions.lock_live_for_user(user_id, now, keep_session_id)
+        sessions = await self.uow.sessions.lock_live_for_user(user_id, now, keep_session_id)
         for session in sessions:
             session.revoked_at = now
         await self._live_sessions.forget([session.id for session in sessions])
