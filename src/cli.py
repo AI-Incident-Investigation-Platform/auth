@@ -10,8 +10,10 @@ import argparse
 import asyncio
 import sys
 
-from src.core.db.db import engine, session_maker
-from src.core.db.uow import UnitOfWork
+from dishka import Provider, Scope, make_async_container
+
+from src.core.db.db import engine
+from src.core.di.db import DbProvider
 from src.core.errors import CoreError
 from src.core.service_clients.registry import load_registry
 from src.core.service_clients.service import ServiceClients
@@ -20,14 +22,18 @@ from src.core.service_clients.service import ServiceClients
 async def run(client_id: str | None, rotate: bool) -> str | None:
     """Без `client_id` — только применяет реестр; с ним — ещё и выдаёт секрет."""
     registry = load_registry()
+    provider = Provider(scope=Scope.REQUEST)
+    provider.provide(ServiceClients)
+    container = make_async_container(DbProvider(), provider)
     try:
-        async with session_maker() as session:
-            clients = ServiceClients(UnitOfWork(session))
+        async with container() as scope:
+            clients = await scope.get(ServiceClients)
             if client_id is None:
                 await clients.sync(registry)
                 return None
             return await clients.issue_secret(client_id, registry, rotate=rotate)
     finally:
+        await container.close()
         await engine.dispose()
 
 
