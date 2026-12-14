@@ -89,7 +89,7 @@ setup_fastapi_dishka(app=app, container=container)
 app.add_middleware(OriginMiddleware, reject=ApiErrorHandler.handle_app_error)
 app.add_middleware(AdmissionMiddleware, reject=ApiErrorHandler.handle_app_error)
 app.add_middleware(RequestLoggingMiddleware)
-app.add_middleware(MetricsMiddleware)
+app.add_middleware(MetricsMiddleware, routes=app.routes)
 
 app.include_router(router)
 app.include_router(internal_router)

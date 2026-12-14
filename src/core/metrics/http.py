@@ -1,8 +1,9 @@
 import time
+from collections.abc import Sequence
 
 from fastapi.routing import iter_route_contexts
 from prometheus_client import Counter, Gauge, Histogram
-from starlette.routing import Match
+from starlette.routing import BaseRoute, Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 UNMATCHED_PATH = "unmatched"
@@ -21,8 +22,10 @@ HTTP_REQUESTS_ACTIVE = Gauge("http_requests_active", "HTTP-запросы в о�
 
 
 class MetricsMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, routes: Sequence[BaseRoute]) -> None:
         self.app = app
+        self._routes = tuple(iter_route_contexts(routes))
+        self._static = {r.path for r in self._routes if r.path and "{" not in r.path}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["path"] in UNOBSERVED_PATHS:
@@ -38,18 +41,21 @@ class MetricsMiddleware:
             await send(message)
 
         start = time.perf_counter()
-        HTTP_REQUESTS_ACTIVE.labels(method).inc()
+        active = HTTP_REQUESTS_ACTIVE.labels(method)
+        active.inc()
         try:
             await self.app(scope, receive, send_wrapper)
         finally:
-            HTTP_REQUESTS_ACTIVE.labels(method).dec()
+            active.dec()
             path = self._route_path(scope)
             HTTP_REQUEST_DURATION.labels(method, path).observe(time.perf_counter() - start)
             HTTP_REQUESTS.labels(method, path, str(status_holder.get("status", 500))).inc()
 
-    @staticmethod
-    def _route_path(scope: Scope) -> str:
-        for route in iter_route_contexts(scope["app"].routes):
+    def _route_path(self, scope: Scope) -> str:
+        path: str = scope["path"]
+        if path in self._static:
+            return path
+        for route in self._routes:
             match, _ = route.matches(scope)
             if match != Match.NONE:
                 return route.path or UNMATCHED_PATH

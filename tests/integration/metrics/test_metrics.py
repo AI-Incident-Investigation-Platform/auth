@@ -39,3 +39,11 @@ async def test_metrics_count_requests_by_route_and_errors_by_code(client: AsyncC
     assert after[request] == before.get(request, 0) + 1
     assert after[error] == before.get(error, 0) + 1
     assert not any(dict(labels).get("path") in {"/health", "/metrics"} for _, labels in after)
+
+    unknown = "/api/v1/auth/me/unknown-user"
+    assert (await client.get(unknown)).status_code == 404
+    labels = frozenset({("method", "GET"), ("path", "unmatched"), ("status", "404")})
+    key = ("http_requests_total", labels)
+    updated = await scrape(client)
+    assert updated[key] == after.get(key, 0) + 1
+    assert not any(dict(tags).get("path") == unknown for _, tags in updated)
