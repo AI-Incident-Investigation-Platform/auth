@@ -75,10 +75,10 @@ class AuthService:
         return SignedIn(user=UserDTO.from_orm(user), tokens=tokens, account_created=account_created)
 
     async def get_me(self, current_user: CurrentUser) -> UserDTO:
-        user = await self.uow.users.get_by_id(current_user.user_id)
+        user = await self.uow.users.profile(current_user.user_id)
         if user is None:
             raise AccountNotFoundError
-        return UserDTO.from_orm(user)
+        return user
 
     async def _register(self, email: str) -> User:
         user = User(id=uuid7(), email=email)

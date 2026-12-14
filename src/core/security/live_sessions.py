@@ -18,8 +18,8 @@ class LiveSessions:
         self._cache = cache
 
     async def mark_live(self, session_id: UUID) -> None:
-        await self._cache.set_flags(
-            [self._key(session_id)], ttl_seconds=cfg.auth.access_token_ttl_minutes * 60
+        await self._cache.set_value(
+            self._key(session_id), "1", ttl_seconds=cfg.auth.access_token_ttl_minutes * 60
         )
 
     async def forget(self, session_ids: Collection[UUID]) -> None:

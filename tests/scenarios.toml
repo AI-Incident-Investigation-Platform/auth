@@ -197,6 +197,12 @@ layer = "integration"
 domain = "auth"
 
 [[scenario]]
+id = "AUTH-SESSION-013"
+title = "Параллельный refresh двух вкладок ротирует токен один раз и восстанавливает общий отзывной пропуск с TTL"
+layer = "integration"
+domain = "auth"
+
+[[scenario]]
 id = "AUTH-COOKIE-001"
 title = "Куки HttpOnly и SameSite=Strict, access уходит на весь сайт, refresh — только в auth, токенов в теле ответа нет"
 layer = "integration"

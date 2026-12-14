@@ -37,7 +37,7 @@ class Database(BaseModel):
     postgres_host: str = ""
     postgres_password: str = ""
     # постоянный пул без overflow: соединения сверх пула открывались и закрывались на каждом пике
-    pool_size: int = Field(default=10, ge=1)
+    pool_size: int = Field(default=8, ge=1)
     pool_max_overflow: int = Field(default=0, ge=0)
     pool_timeout_seconds: float = Field(default=2, gt=0)
     pool_recycle_seconds: int = Field(default=1800, ge=1)

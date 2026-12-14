@@ -12,17 +12,6 @@ class CacheClient:
     def __init__(self, connection: Redis) -> None:
         self._connection = connection
 
-    async def set_flags(self, keys: Collection[str], ttl_seconds: int) -> None:
-        if not keys:
-            return
-        try:
-            async with self._connection.pipeline(transaction=False) as pipeline:
-                for key in keys:
-                    pipeline.set(key, 1, ex=ttl_seconds)
-                await pipeline.execute()
-        except RedisError as exc:
-            raise CacheUnavailableError from exc
-
     async def delete(self, keys: Collection[str]) -> None:
         if not keys:
             return

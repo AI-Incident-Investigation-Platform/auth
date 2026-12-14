@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import timedelta
 from uuid import uuid7
@@ -9,6 +10,7 @@ from redis.asyncio import Redis
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.config import cfg
 from src.core.db.models import Session, User
 from src.main import container
 from tests.support.auth import Account, Mailbox, client_with_cookies, error_code, sign_in
@@ -65,6 +67,31 @@ async def test_neighbour_tab_refresh_with_previous_token_keeps_session(
     assert late_me.status_code == 200
     assert (await client.get("/api/v1/auth/me")).status_code == 200
     assert (await client.post("/api/v1/auth/refresh")).status_code == 204
+
+
+@pytest.mark.case(id="AUTH-SESSION-013")
+async def test_concurrent_refresh_restores_one_revocable_session(
+    app: FastAPI, client: AsyncClient, account: Account, db: AsyncSession
+) -> None:
+    session_id = (await db.scalars(select(Session.id))).one()
+    cache = await container.get(Redis)
+    key = f"{cfg.cache.key_prefix}session:{session_id}"
+    await cache.delete(key)
+    shared = client.cookies["refresh_token"]
+    async with client_with_cookies(app, {"refresh_token": shared}) as sibling:
+        responses = await asyncio.gather(
+            client.post("/api/v1/auth/refresh"), sibling.post("/api/v1/auth/refresh")
+        )
+        assert all(response.status_code == 204 for response in responses)
+        rotated = [r.cookies["refresh_token"] for r in responses if "refresh_token" in r.cookies]
+        assert len(rotated) == 1 and rotated[0] != shared
+        assert 0 < await cache.ttl(key) <= cfg.auth.access_token_ttl_minutes * 60
+        for tab in (client, sibling):
+            assert (await tab.get("/api/v1/auth/me")).json()["email"] == account.email
+        async with client_with_cookies(app, {"refresh_token": rotated[0]}) as owner:
+            assert (await owner.post("/api/v1/auth/logout")).status_code == 204
+        for tab in (client, sibling):
+            assert (await tab.get("/api/v1/auth/me")).status_code == 401
 
 
 @pytest.mark.case(id="AUTH-SESSION-009")
