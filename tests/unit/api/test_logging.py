@@ -148,7 +148,7 @@ def test_formatter_protects_fields_and_uses_current_span(logs: io.StringIO) -> N
     assert entry["level"] == "INFO"
     assert entry["timestamp"] != "wrong"
     assert entry["service_name"] != "wrong"
-    assert entry["service_version"] == "dev"
+    assert entry["service_version"] == cfg.service.version
     assert entry["count"] == 2
     assert entry["span_id"] == format(span.get_span_context().span_id, "016x")
     provider.shutdown()
