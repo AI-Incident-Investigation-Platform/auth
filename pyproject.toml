@@ -1,6 +1,6 @@
 [project]
 name = "auth"
-version = "0.1.0"
+version = "1.0.1"
 description = "Сервис входа и регистрации AIIP"
 requires-python = ">=3.14"
 dependencies = [
@@ -67,4 +67,4 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 
 [tool.uv.sources]
-aiip-kit = { url = "https://github.com/AI-Incident-Investigation-Platform/aiip-kit/archive/refs/tags/v0.1.0.tar.gz" }
+aiip-kit = { path = "../aiip-kit", editable = true }
