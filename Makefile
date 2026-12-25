@@ -92,7 +92,7 @@ ps:
 build:
 	@set -euo pipefail; \
 	TAG=aiip-auth:$$(date +%Y%m%d%H%M%S); \
-	$(BUILD) docker build --build-context kit=../aiip-kit -q --build-arg SERVICE_VERSION=$${TAG##*:} -t $$TAG . >/dev/null; \
+	$(BUILD) docker build --build-context kit=../aiip-kit -q -t $$TAG . >/dev/null; \
 	k3d image import $$TAG -c $(CLUSTER); \
 	echo $$TAG > $(TAG_FILE); \
 	echo "собран $$TAG"

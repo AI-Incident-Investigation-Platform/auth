@@ -82,7 +82,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("Сервис остановлен", extra={"event": "service.stopped"})
 
 
-app = FastAPI(title="AIIP auth", lifespan=lifespan)
+app = FastAPI(title="AIIP auth", version=cfg.service.version, lifespan=lifespan)
 
 setup_fastapi_dishka(app=app, container=container)
 

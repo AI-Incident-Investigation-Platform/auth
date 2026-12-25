@@ -48,7 +48,7 @@
 | Требование | Статус | Комментарий |
 |---|---|---|
 | Метка `app`, namespace | есть | `app: auth`, `apps` |
-| OTEL-ресурс `service.name`, `service.version`, `deployment.environment` | расходится | `service.version` — тег образа; `deployment.environment` не пишется: окружение одно |
+| OTEL-ресурс `service.name`, `service.version`, `deployment.environment` | расходится | `service.version` берётся из `pyproject.toml`; `deployment.environment` не пишется: окружение одно |
 | JSON-логи: `timestamp`, `level`, `event`, `request_id`, `trace_id`, `service_name`, error_code | есть | плюс `service_version` и `message` — фраза для человека; `request_id` совпадает с `trace_id` и отдельно не пишется |
 | `/metrics` с низкой кардинальностью меток | есть | `path` — шаблон маршрута |
 | W3C trace context, OTLP в Alloy | есть | |

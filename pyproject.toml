@@ -1,6 +1,6 @@
 [project]
 name = "auth"
-version = "1.0.1"
+version = "1.0.2"
 description = "Сервис входа и регистрации AIIP"
 requires-python = ">=3.14"
 dependencies = [
