@@ -30,7 +30,7 @@ from src.core.di import (
     SecurityProvider,
 )
 from src.core.logging import setup_logging
-from src.core.metrics.http import MetricsMiddleware
+from src.core.metrics.http import MeasuredFastAPI
 from src.core.middleware import RequestLoggingMiddleware
 from src.core.security.origin import OriginMiddleware
 from src.core.security.service import SecurityService
@@ -82,14 +82,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("Сервис остановлен", extra={"event": "service.stopped"})
 
 
-app = FastAPI(title="AIIP auth", version=cfg.service.version, lifespan=lifespan)
+app = MeasuredFastAPI(title="AIIP auth", version=cfg.service.version, lifespan=lifespan)
 
 setup_fastapi_dishka(app=app, container=container)
 
 app.add_middleware(OriginMiddleware, reject=ApiErrorHandler.handle_app_error)
 app.add_middleware(AdmissionMiddleware, reject=ApiErrorHandler.handle_app_error)
 app.add_middleware(RequestLoggingMiddleware)
-app.add_middleware(MetricsMiddleware, routes=app.routes)
 
 app.include_router(router)
 app.include_router(internal_router)

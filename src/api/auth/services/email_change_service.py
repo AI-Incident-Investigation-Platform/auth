@@ -10,14 +10,11 @@ from src.api.exc.auth import (
     EmailTakenError,
     EmailUnchangedError,
 )
-from src.core.config import cfg
 from src.core.db.dto.user import UserDTO
 from src.core.db.exc import IntegrityViolationError
 from src.core.db.uow import UnitOfWork
-from src.core.email.dto import EmailLetter
-from src.core.email.enums import EmailTemplate
 from src.core.email.service import EmailService
-from src.core.errors import ErrorReport, IntegrationError, InternalError
+from src.core.errors import InternalError
 from src.core.events.enums import UserEventType
 from src.core.events.service import UserEventsService
 from src.core.security.dto import CurrentUser
@@ -51,12 +48,14 @@ class EmailChangeService:
             raise EmailUnchangedError
         if await self.uow.users.get_by_email(new_email) is not None:
             raise EmailTakenError
-        current_email = user.email
+        current_email, email_version = user.email, user.email_source_version
         await self.uow.rollback()
         challenge = await self._otp.start(
             OtpPurpose.EMAIL_CHANGE,
             current_email,
             user_id=current_user.user_id,
+            session_id=current_user.session_id,
+            email_version=email_version,
             new_email=new_email,
         )
         return EmailChangeChallenge(
@@ -77,15 +76,13 @@ class EmailChangeService:
             OtpInvalidError: хотя бы один код неверен.
             EmailTakenError: новую почту успели занять.
         """
-        challenge = await self._otp.redeem_email_change(
-            challenge_id, code, new_code, current_user.user_id
-        )
+        challenge = await self._otp.redeem_email_change(challenge_id, code, new_code, current_user)
         if challenge.new_email is None:
             raise InternalError({"purpose": challenge.purpose.value})
         user = await self.uow.users.get_for_update(current_user.user_id)
         if user is None:
             raise AccountNotFoundError
-        if user.email != challenge.email:
+        if user.email != challenge.email or user.email_source_version != challenge.email_version:
             raise ChallengeInvalidError({"reason": "email_changed_meanwhile"})
         previous_email = user.email
         user.email = challenge.new_email
@@ -98,6 +95,7 @@ class EmailChangeService:
             raise EmailTakenError from exc
         revoked = await self._sessions.revoke_other_sessions(user.id, current_user.session_id)
         await self._user_events.enqueue(UserEventType.EMAIL_CHANGED, user)
+        await self._email.enqueue_change(self.uow, previous_email, user.email)
         await self.uow.commit()
         log.info(
             "Почта пользователя изменена",
@@ -107,25 +105,4 @@ class EmailChangeService:
                 "sessions": {"revoked": revoked},
             },
         )
-        await self._notify_email_changed(previous_email, user.email)
         return UserDTO.from_orm(user)
-
-    async def _notify_email_changed(self, previous_email: str, new_email: str) -> None:
-        """Предупреждает старую почту; почта уже сменена, поэтому сбой письма её не отменяет."""
-        try:
-            await self._email.send(
-                EmailLetter(
-                    template=EmailTemplate.EMAIL_CHANGED,
-                    to=previous_email,
-                    params={"new_email": new_email},
-                    ttl_seconds=cfg.auth.email_changed_letter_ttl_seconds,
-                )
-            )
-        except IntegrationError as exc:
-            log.warning(
-                "Не удалось поставить письмо о смене почты",
-                extra={
-                    "event": "auth.email_changed_letter_failed",
-                    "error": ErrorReport.from_exception(exc).to_log(),
-                },
-            )

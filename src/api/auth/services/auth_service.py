@@ -4,7 +4,12 @@ from uuid import uuid7
 from src.api.auth.dto import LoginChallenge, SignedIn
 from src.api.auth.services.otp_service import OtpService
 from src.api.auth.services.session_service import SessionService
-from src.api.exc.auth import AccountNotFoundError, EmailNotRegisteredError, EmailTakenError
+from src.api.exc.auth import (
+    AccountNotFoundError,
+    ChallengeInvalidError,
+    EmailNotRegisteredError,
+    EmailTakenError,
+)
 from src.core.context import bind_log_identity
 from src.core.db.dto.user import UserDTO
 from src.core.db.exc import IntegrityViolationError
@@ -45,17 +50,27 @@ class AuthService:
         return self._otp.present(await self._otp.start(OtpPurpose.REGISTER, email))
 
     async def start_login(self, email: str) -> LoginChallenge:
-        if await self.uow.users.get_by_email(email) is None:
+        user = await self.uow.users.get_by_email(email)
+        if user is None:
             raise EmailNotRegisteredError
+        user_id, version = user.id, user.email_source_version
         await self.uow.rollback()
-        return self._otp.present(await self._otp.start(OtpPurpose.LOGIN, email))
+        challenge = await self._otp.start(
+            OtpPurpose.LOGIN, email, user_id=user_id, email_version=version
+        )
+        return self._otp.present(challenge)
 
     async def verify_code(self, challenge_id: str, code: str, user_agent: str | None) -> SignedIn:
         challenge = await self._otp.redeem_sign_in(challenge_id, code)
         account_created = challenge.purpose == OtpPurpose.REGISTER
         if account_created:
             user = await self._register(challenge.email)
-        elif (found := await self.uow.users.get_by_email(challenge.email)) is not None:
+        elif (found := await self.uow.users.lock_for_login(challenge.email)) is not None:
+            if (
+                found.id != challenge.user_id
+                or found.email_source_version != challenge.email_version
+            ):
+                raise ChallengeInvalidError
             user = found
         else:
             raise EmailNotRegisteredError
@@ -81,6 +96,7 @@ class AuthService:
         return user
 
     async def _register(self, email: str) -> User:
+        await self._user_events.check_registration()
         user = User(id=uuid7(), email=email)
         try:
             self.uow.users.add(user)
