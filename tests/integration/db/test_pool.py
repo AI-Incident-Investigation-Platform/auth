@@ -23,6 +23,27 @@ async def test_exhausted_pool_is_database_unavailable(app: FastAPI) -> None:
         await small.dispose()
 
 
+@pytest.mark.case(id="DB-POOL-002")
+async def test_closed_idle_connection(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_ping(_: object) -> bool:
+        raise AssertionError("unexpected pre-ping")
+
+    monkeypatch.setattr(engine.dialect, "do_ping", fail_ping)
+    # У предыдущих тестов в очереди могли остаться другие соединения.
+    await engine.dispose()
+    async with engine.connect() as first:
+        idle = (await first.get_raw_connection()).driver_connection
+    assert idle is not None
+    await idle.close()
+    async with engine.connect() as second:
+        replacement = (await second.get_raw_connection()).driver_connection
+        assert replacement is not None and replacement is not idle
+        assert not replacement.is_closed()
+        assert await second.scalar(text("SELECT 1")) == 1
+    async with engine.connect() as third:
+        assert (await third.get_raw_connection()).driver_connection is replacement
+
+
 @pytest.mark.case(id="DB-TIMEOUT-001")
 async def test_statement_timeout_is_database_unavailable(app: FastAPI) -> None:
     async with engine.connect() as connection:

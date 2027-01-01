@@ -11,7 +11,6 @@ engine = create_async_engine(
     pool_size=cfg.database.pool_size,
     max_overflow=cfg.database.pool_max_overflow,
     pool_timeout=cfg.database.pool_timeout_seconds,
-    # обрыв соединения сбрасывает весь пул, так что пинг перед каждым запросом не нужен
     pool_pre_ping=False,
     pool_recycle=cfg.database.pool_recycle_seconds,
     connect_args={
@@ -23,6 +22,7 @@ engine = create_async_engine(
 )
 
 event.listen(engine.sync_engine, "do_connect", DatabaseErrorTranslator.on_connect)
+event.listen(engine.sync_engine, "checkout", TranslatingPool.check_connection)
 event.listen(engine.sync_engine, "handle_error", DatabaseErrorTranslator.on_error, retval=True)
 
 session_maker = async_sessionmaker(
