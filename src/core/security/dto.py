@@ -54,9 +54,5 @@ class OtpChallenge:
     user_id: UUID | None = None
     new_email: str | None = None
     new_code_digest: str | None = None
-
-
-@dataclass(frozen=True)
-class SendCount:
-    count: int
-    resets_in_seconds: int
+    session_id: UUID | None = None
+    email_version: int | None = None

@@ -17,7 +17,7 @@ from src.core.email.dto import EmailLetter
 from src.core.email.enums import EmailTemplate
 from src.core.email.service import EmailService
 from src.core.errors import IntegrationError, InternalError
-from src.core.security.dto import OtpChallenge
+from src.core.security.dto import CurrentUser, OtpChallenge
 from src.core.security.enums import OtpPurpose
 from src.core.security.otp_challenges import OtpChallenges
 from src.core.security.service import SecurityService
@@ -53,6 +53,8 @@ class OtpService:
         email: str,
         *,
         user_id: UUID | None = None,
+        session_id: UUID | None = None,
+        email_version: int | None = None,
         new_email: str | None = None,
     ) -> OtpChallenge:
         now = datetime.now(UTC)
@@ -65,16 +67,12 @@ class OtpService:
             resend_available_at=now,
             resends=0,
             user_id=user_id,
+            session_id=session_id,
+            email_version=email_version,
             new_email=new_email,
         )
-        await self._check_send_quota(draft)
         issued = self._with_new_codes(draft)
-        await self._otp_challenges.save(issued.challenge)
-        try:
-            await self._send_codes(issued)
-        except IntegrationError:
-            await self._otp_challenges.delete(issued.challenge.challenge_id)
-            raise
+        await self._issue(issued, None)
         log.info(
             "Код поставлен в очередь на отправку",
             extra={"event": "auth.otp_sent", "otp": {"purpose": purpose.value}},
@@ -82,25 +80,15 @@ class OtpService:
         return issued.challenge
 
     async def resend(self, challenge_id: str) -> LoginChallenge:
-        challenge = await self._otp_challenges.get(challenge_id)
-        if challenge is None:
-            raise ChallengeInvalidError
+        challenge = await self._get_challenge(challenge_id)
         if challenge.resends >= cfg.auth.otp_max_resends:
             raise OtpRateLimitedError(
                 cfg.auth.otp_resend_interval_seconds, {"resends": challenge.resends}
             )
         if (wait := seconds_until(challenge.resend_available_at)) > 0:
             raise OtpRateLimitedError(wait, {"resends": challenge.resends})
-        await self._check_send_quota(challenge)
-
         issued = self._with_new_codes(replace(challenge, resends=challenge.resends + 1))
-        if not await self._otp_challenges.replace(issued.challenge):
-            raise ChallengeInvalidError
-        try:
-            await self._send_codes(issued)
-        except IntegrationError:
-            await self._otp_challenges.replace(challenge)
-            raise
+        await self._issue(issued, challenge)
         log.info(
             "Код отправлен повторно",
             extra={
@@ -119,18 +107,18 @@ class OtpService:
             code,
             new_code=None,
             purposes=(OtpPurpose.LOGIN, OtpPurpose.REGISTER),
-            user_id=None,
+            current_user=None,
         )
 
     async def redeem_email_change(
-        self, challenge_id: str, code: str, new_code: str, user_id: UUID
+        self, challenge_id: str, code: str, new_code: str, current_user: CurrentUser
     ) -> OtpChallenge:
         return await self._redeem(
             challenge_id,
             code,
             new_code=new_code,
             purposes=(OtpPurpose.EMAIL_CHANGE,),
-            user_id=user_id,
+            current_user=current_user,
         )
 
     def present(self, challenge: OtpChallenge) -> LoginChallenge:
@@ -141,6 +129,21 @@ class OtpService:
             resend_after=max(seconds_until(challenge.resend_available_at), 0),
         )
 
+    async def _get_challenge(self, challenge_id: str) -> OtpChallenge:
+        challenge = await self._otp_challenges.get(challenge_id)
+        if challenge is None:
+            raise ChallengeInvalidError
+        # У старых кодов нельзя восстановить инициатора или версию адреса.
+        if challenge.purpose != OtpPurpose.REGISTER and (
+            challenge.user_id is None or challenge.email_version is None
+        ):
+            raise ChallengeInvalidError
+        if challenge.purpose == OtpPurpose.EMAIL_CHANGE and (
+            challenge.session_id is None or challenge.new_code_digest is None
+        ):
+            raise ChallengeInvalidError
+        return challenge
+
     async def _redeem(
         self,
         challenge_id: str,
@@ -148,18 +151,17 @@ class OtpService:
         *,
         new_code: str | None,
         purposes: tuple[OtpPurpose, ...],
-        user_id: UUID | None,
+        current_user: CurrentUser | None,
     ) -> OtpChallenge:
         """Проверяет код и гасит challenge: один challenge погасит только один запрос."""
-        challenge = await self._otp_challenges.get(challenge_id)
-        if challenge is None or challenge.purpose not in purposes or challenge.user_id != user_id:
+        challenge = await self._get_challenge(challenge_id)
+        if challenge.purpose not in purposes:
             raise ChallengeInvalidError
-        attempts = await self._otp_challenges.register_attempt(challenge_id)
-        if attempts > cfg.auth.otp_max_attempts:
-            await self._otp_challenges.delete(challenge_id)
-            raise ChallengeInvalidError({"attempts": attempts})
-        if seconds_until(challenge.code_expires_at) <= 0:
-            raise OtpExpiredError
+        if current_user is not None and (
+            challenge.user_id != current_user.user_id
+            or challenge.session_id != current_user.session_id
+        ):
+            raise ChallengeInvalidError
         valid = self._security.verify_otp(challenge_id, code, challenge.code_digest)
         if challenge.new_code_digest is not None:
             valid = (
@@ -168,22 +170,33 @@ class OtpService:
                 )
                 and valid
             )
+        attempts = await self._otp_challenges.attempt(challenge, valid)
+        if attempts == 0 or attempts > cfg.auth.otp_max_attempts:
+            raise ChallengeInvalidError
+        if attempts < 0:
+            raise OtpExpiredError
         if not valid:
             attempts_left = cfg.auth.otp_max_attempts - attempts
-            if attempts_left == 0:
-                await self._otp_challenges.delete(challenge_id)
             raise OtpInvalidError({"attempts": attempts}, {"attempts_left": attempts_left})
-        if not await self._otp_challenges.consume(challenge_id):
-            raise ChallengeInvalidError
         return challenge
 
-    async def _check_send_quota(self, challenge: OtpChallenge) -> None:
-        for email in (challenge.email, challenge.new_email):
-            if email is None:
-                continue
-            sent = await self._otp_challenges.register_send(email)
-            if sent.count > cfg.auth.otp_sends_per_email_per_hour:
-                raise OtpRateLimitedError(sent.resets_in_seconds, {"sends": sent.count})
+    async def _issue(self, issued: _IssuedCodes, previous: OtpChallenge | None) -> None:
+        attempts = await self._otp_challenges.save(issued.challenge, previous)
+        if attempts is None:
+            if previous is not None:
+                current = await self._get_challenge(previous.challenge_id)
+                wait = max(1, seconds_until(current.resend_available_at))
+                raise OtpRateLimitedError(wait, {"resends": current.resends})
+            raise ChallengeInvalidError
+        if attempts < 0:
+            raise OtpRateLimitedError(
+                -attempts, {"sends": cfg.auth.otp_sends_per_email_per_hour + 1}
+            )
+        try:
+            await self._send_codes(issued)
+        except IntegrationError:
+            await self._otp_challenges.compensate(issued.challenge, previous, attempts)
+            raise
 
     async def _send_codes(self, issued: _IssuedCodes) -> None:
         challenge = issued.challenge
