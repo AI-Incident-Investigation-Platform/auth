@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 
@@ -23,24 +24,28 @@ class RequestLoggingMiddleware:
         context: dict[str, object] = {"trace_id": get_trace_id(), "span_id": get_span_id()}
         state = scope.setdefault("state", {})
         state["log_context"] = context
-        state["request_started_at"] = start
+        state["defer_error_log"] = True
         token = log_context.set(context)
-        status_holder: dict[str, int] = {}
+        status: int | None = None
 
         async def send_wrapper(message: Message) -> None:
+            nonlocal status
             if message["type"] == "http.response.start":
-                status_holder["status"] = message["status"]
                 message.setdefault("headers", []).append(
                     (REQUEST_ID_HEADER.encode(), str(context["trace_id"]).encode())
                 )
             await send(message)
+            if message["type"] == "http.response.start":
+                status = message["status"]
 
         try:
             await self.app(scope, receive, send_wrapper)
-            if state.get("error_logged"):
-                return
-            status_code = status_holder.get("status", 0)
             duration_ms = round((time.monotonic() - start) * 1000)
+            if record_error := state.pop("record_error", None):
+                state["request_duration_ms"] = duration_ms
+                record_error()
+                return
+            status_code = status or 0
             if status_code >= 500:
                 level = logging.ERROR
                 message = "Запрос завершился ошибкой сервера"
@@ -60,13 +65,33 @@ class RequestLoggingMiddleware:
                     "event": "http.request",
                     "http": {
                         "method": scope["method"],
-                        "path": scope["path"],
+                        "path": getattr(scope.get("route"), "path", "unmatched"),
                         "status_code": status_code,
                         "duration_ms": duration_ms,
                     },
                 },
             )
-        finally:
-            # Неожиданную ошибку обработает внешний ServerErrorMiddleware.
+        except asyncio.CancelledError:
+            log.warning(
+                "Обработка запроса отменена",
+                extra={
+                    "event": "http.cancelled",
+                    "http": {
+                        "method": scope["method"],
+                        "path": getattr(scope.get("route"), "path", "unmatched"),
+                        "status_code": status,
+                        "duration_ms": round((time.monotonic() - start) * 1000),
+                    },
+                },
+            )
+            raise
+        except Exception:
+            # Неожиданную ошибку запишет внешний ServerErrorMiddleware.
+            state["sent_status"] = status
             state["request_duration_ms"] = round((time.monotonic() - start) * 1000)
+            raise
+        finally:
+            state.pop("defer_error_log", None)
+            state.pop("count_error", None)
+            state.pop("record_error", None)
             log_context.reset(token)

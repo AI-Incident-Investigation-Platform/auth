@@ -5,17 +5,20 @@ import logging
 from collections.abc import Iterator
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
 from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.trace import TracerProvider
+from prometheus_client import REGISTRY
+from starlette.types import Message, Receive, Scope, Send
 
 from src.api.exc.auth import RefreshTokenReusedError
 from src.api.exc.handler import ApiErrorHandler
 from src.core.config import cfg
 from src.core.context import bind_log_identity
 from src.core.logging import StructuredJsonFormatter
+from src.core.metrics.http import MeasuredFastAPI
 from src.core.middleware import RequestLoggingMiddleware
 
 
@@ -176,3 +179,65 @@ async def test_slow_successful_request_is_warning(
     assert entry["event"] == "http.request"
     assert entry["http"]["status_code"] == 200
     assert entry["http"]["duration_ms"] >= 0
+
+
+@pytest.mark.case(id="API-LOG-006")
+@pytest.mark.parametrize("stage", ["start", "body"])
+@pytest.mark.parametrize("cancel", [True, False])
+@pytest.mark.parametrize("unhandled", [True, False])
+async def test_interrupted_response(
+    logs: io.StringIO, stage: str, cancel: bool, unhandled: bool
+) -> None:
+    app = MeasuredFastAPI()
+    ApiErrorHandler.register(app)
+    app.add_middleware(RequestLoggingMiddleware)
+    original = ValueError("sensitive")
+    failure = asyncio.CancelledError() if cancel else RuntimeError("sensitive")
+
+    @app.get("/operation/{item}")
+    async def operation() -> None:
+        if unhandled:
+            raise original
+        raise HTTPException(409)
+
+    async def interrupt(scope: Scope, receive: Receive, send: Send) -> None:
+        async def cut(message: Message) -> None:
+            if message["type"] == f"http.response.{stage}":
+                raise failure
+            await send(message)
+
+        await app(scope, receive, cut)
+
+    expected = (500 if unhandled else 409) if stage == "body" else None if cancel else 500
+    labels = {
+        "method": "GET",
+        "path": "/operation/{item}",
+        "status": str(expected or "cancelled"),
+    }
+
+    def errors(status: str) -> float:
+        return sum(
+            sample.value
+            for metric in REGISTRY.collect()
+            for sample in metric.samples
+            if sample.name == "app_errors_total" and sample.labels["status"] == status
+        )
+
+    conflicts, failures = errors("409"), errors("500")
+    before = REGISTRY.get_sample_value("http_requests_total", labels) or 0
+    async with AsyncClient(
+        transport=ASGITransport(app=interrupt), base_url="http://test"
+    ) as client:
+        with pytest.raises(type(failure)) as caught:
+            await client.get("/operation/sensitive")
+    assert caught.value is failure
+    if unhandled:
+        assert caught.value.__context__ is original
+    assert errors("409") == conflicts + (stage == "body" and not unhandled)
+    assert errors("500") == failures + (stage == "body" and unhandled)
+    assert REGISTRY.get_sample_value("http_requests_total", labels) == before + 1
+    assert "sensitive" not in logs.getvalue()
+    entry = json.loads(logs.getvalue())
+    assert entry["event"] == ("http.cancelled" if cancel and not unhandled else "http.error")
+    assert entry["http"]["status_code"] == (500 if unhandled else expected)
+    assert entry["http"]["path"] == "/operation/{item}"

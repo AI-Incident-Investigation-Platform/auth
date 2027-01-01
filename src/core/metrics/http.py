@@ -1,6 +1,9 @@
+import asyncio
 import time
 from collections.abc import Sequence
+from functools import cached_property
 
+from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from prometheus_client import Counter, Gauge, Histogram
 from starlette.routing import BaseRoute, Match
@@ -21,6 +24,17 @@ HTTP_REQUEST_DURATION = Histogram(
 HTTP_REQUESTS_ACTIVE = Gauge("http_requests_active", "HTTP-запросы в обработке", ["method"])
 
 
+class MeasuredFastAPI(FastAPI):
+    """Измеряем и отправку 500 внешним ServerErrorMiddleware."""
+
+    @cached_property
+    def _measured(self) -> ASGIApp:
+        return MetricsMiddleware(super().__call__, self.routes)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self._measured(scope, receive, send)
+
+
 class MetricsMiddleware:
     def __init__(self, app: ASGIApp, routes: Sequence[BaseRoute]) -> None:
         self.app = app
@@ -33,23 +47,32 @@ class MetricsMiddleware:
             return
 
         method = scope["method"]
-        status_holder: dict[str, int] = {}
+        state = scope.setdefault("state", {})
+        status: int | str | None = None
 
         async def send_wrapper(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                status_holder["status"] = message["status"]
+            nonlocal status
             await send(message)
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                if count_error := state.pop("count_error", None):
+                    count_error()
 
         start = time.perf_counter()
         active = HTTP_REQUESTS_ACTIVE.labels(method)
         active.inc()
         try:
             await self.app(scope, receive, send_wrapper)
+        except asyncio.CancelledError:
+            if status is None:
+                status = "cancelled"
+            raise
         finally:
+            state.pop("count_error", None)
             active.dec()
             path = self._route_path(scope)
             HTTP_REQUEST_DURATION.labels(method, path).observe(time.perf_counter() - start)
-            HTTP_REQUESTS.labels(method, path, str(status_holder.get("status", 500))).inc()
+            HTTP_REQUESTS.labels(method, path, str(status if status is not None else 500)).inc()
 
     def _route_path(self, scope: Scope) -> str:
         path: str = scope["path"]

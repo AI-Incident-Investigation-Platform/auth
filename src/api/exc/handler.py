@@ -1,7 +1,7 @@
 import dataclasses
 import logging
-import time
 from collections.abc import Mapping
+from functools import partial
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -168,17 +168,41 @@ class ApiErrorHandler:
         exc: Exception,
         details: dict[str, object] | None = None,
     ) -> None:
+        state = request.scope.setdefault("state", {})
+        # Счётчик ошибки относится к отправленным заголовкам, запись — ко всему ответу.
+        if state.get("defer_error_log"):
+            state["count_error"] = partial(ApiErrorHandler._count_error, report, status)
+            state["record_error"] = partial(
+                ApiErrorHandler._log_error, request, report, status, level, exc, details
+            )
+            return
+        if "sent_status" not in state:
+            ApiErrorHandler._count_error(report, status)
+        elif state["sent_status"] is None:
+            state["count_error"] = partial(ApiErrorHandler._count_error, report, status)
+        ApiErrorHandler._log_error(request, report, status, level, exc, details)
+
+    @staticmethod
+    def _count_error(report: ErrorReport, status: HTTPStatus) -> None:
         APP_ERRORS.labels(
             report.layer.value, report.code, str(status.value), str(report.untranslated).lower()
         ).inc()
+
+    @staticmethod
+    def _log_error(
+        request: Request,
+        report: ErrorReport,
+        status: HTTPStatus,
+        level: int,
+        exc: Exception,
+        details: dict[str, object] | None,
+    ) -> None:
+        state = request.scope.setdefault("state", {})
         error = {**report.to_log(), "status": status.value}
         if details:
             error["details"] = details
-        state = request.scope.setdefault("state", {})
-        state["error_logged"] = True
-        duration_ms = state.get("request_duration_ms")
-        if duration_ms is None and (started_at := state.get("request_started_at")) is not None:
-            duration_ms = round((time.monotonic() - started_at) * 1000)
+        if "sent_status" in state:
+            error["interrupted"] = True
         if isinstance(exc, AppError):
             message = exc.log_message if exc.log_message is not None else exc.message
         elif isinstance(exc, RequestValidationError):
@@ -198,9 +222,9 @@ class ApiErrorHandler:
                     "error": jsonable_encoder(error),
                     "http": {
                         "method": request.method,
-                        "path": request.url.path,
-                        "status_code": status.value,
-                        "duration_ms": duration_ms,
+                        "path": getattr(request.scope.get("route"), "path", "unmatched"),
+                        "status_code": state.get("sent_status") or status.value,
+                        "duration_ms": state.get("request_duration_ms"),
                     },
                 },
             )
