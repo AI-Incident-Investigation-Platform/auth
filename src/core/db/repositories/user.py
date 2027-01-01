@@ -19,5 +19,10 @@ class UserRepository(BaseRepository[User]):
     async def get_by_email(self, email: str) -> User | None:
         return await self._session.scalar(select(User).where(User.email == email))
 
+    async def lock_for_login(self, email: str) -> User | None:
+        # Входы совместимы между собой. Смена почты ждёт commit с новой сессией.
+        query = select(User).where(User.email == email).with_for_update(read=True)
+        return await self._session.scalar(query)
+
     async def get_for_update(self, user_id: UUID) -> User | None:
         return await self._session.scalar(select(User).where(User.id == user_id).with_for_update())

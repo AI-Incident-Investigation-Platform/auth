@@ -108,11 +108,9 @@ class SessionService:
 
     async def revoke_other_sessions(self, user_id: UUID, keep_session_id: UUID) -> int:
         now = datetime.now(UTC)
-        sessions = await self.uow.sessions.lock_live_for_user(user_id, now, keep_session_id)
-        for session in sessions:
-            session.revoked_at = now
-        await self._live_sessions.forget([session.id for session in sessions])
-        return len(sessions)
+        ids = await self.uow.sessions.revoke_others(user_id, now, keep_session_id)
+        await self._live_sessions.forget(ids)
+        return len(ids)
 
     def _parse_refresh_token(self, refresh_token: str | None) -> RefreshToken:
         if not refresh_token:
