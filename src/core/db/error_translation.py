@@ -1,7 +1,8 @@
 from typing import Any
 
 from sqlalchemy.engine import Dialect, ExceptionContext
-from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import DisconnectionError, IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry, PoolProxiedConnection
 
@@ -45,6 +46,15 @@ class TranslatingPool(AsyncAdaptedQueuePool):
 
     Таймаут ожидания соединения возникает до выполнения запроса, `handle_error` его не видит.
     """
+
+    @staticmethod
+    def check_connection(
+        _: DBAPIConnection, record: ConnectionPoolEntry, proxy: PoolProxiedConnection
+    ) -> None:
+        """Пул заменит закрытое соединение до выдачи, пока SQL ещё не выполнялся."""
+        connection = record.driver_connection
+        if connection is not None and connection.is_closed():
+            raise DisconnectionError
 
     def connect(self) -> PoolProxiedConnection:
         try:

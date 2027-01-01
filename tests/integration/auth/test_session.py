@@ -1,19 +1,111 @@
 import asyncio
 import logging
-from datetime import timedelta
-from uuid import uuid7
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
+from uuid import UUID, uuid7
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from redis.asyncio import Redis
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.auth.services import session_service
 from src.core.config import cfg
 from src.core.db.models import Session, User
+from src.core.db.repositories.session import SessionRepository
+from src.core.db.repositories.user import UserRepository
+from src.core.security.live_sessions import LiveSessions
 from src.main import container
+from tests.integration.auth.test_email_change import (
+    confirm_change,
+    letters_by_template,
+    start_change,
+)
 from tests.support.auth import Account, Mailbox, client_with_cookies, error_code, sign_in
+
+
+@pytest.mark.case(id="AUTH-SESSION-014")
+async def test_change_waits_for_refresh_across_expiration(
+    app: FastAPI,
+    client: AsyncClient,
+    account: Account,
+    mailbox: Mailbox,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with client_with_cookies(app, {}) as other, asyncio.timeout(10):
+        assert (await sign_in(other, mailbox, account.email)).status_code == 200
+        started = await start_change(client, "next@example.com")
+        letters = await letters_by_template(mailbox, 2)
+        sid = UUID(other.cookies["refresh_token"].split(".")[0])
+        expires = datetime.now(UTC) + timedelta(seconds=1)
+        await db.execute(update(Session).where(Session.id == sid).values(expires_at=expires))
+        await db.commit()
+        clock = Mock()
+        clock.now.return_value = expires - timedelta(seconds=1)
+        monkeypatch.setattr(session_service, "datetime", clock)
+        locked, release = asyncio.Event(), asyncio.Event()
+        original = SessionRepository.get_for_update
+        original_user = UserRepository.get_for_update
+        contender_pid: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+        holder = 0
+
+        async def lock(repo: SessionRepository, session_id: UUID) -> Session | None:
+            nonlocal holder
+            row = await original(repo, session_id)
+            pid = await repo._session.scalar(text("SELECT pg_backend_pid()"))
+            assert isinstance(pid, int)
+            holder = pid
+            return row
+
+        async def lock_user(repo: UserRepository, user_id: UUID) -> User | None:
+            row = await original_user(repo, user_id)
+            pid = await repo._session.scalar(text("SELECT pg_backend_pid()"))
+            assert isinstance(pid, int)
+            contender_pid.set_result(pid)
+            return row
+
+        mark = LiveSessions.mark_live
+
+        async def pause(live: LiveSessions, session_id: UUID) -> None:
+            await mark(live, session_id)
+            locked.set()
+            await release.wait()
+
+        monkeypatch.setattr(SessionRepository, "get_for_update", lock)
+        monkeypatch.setattr(UserRepository, "get_for_update", lock_user)
+        monkeypatch.setattr(LiveSessions, "mark_live", pause)
+        async with asyncio.TaskGroup() as tasks:
+            refresh = tasks.create_task(other.post("/api/v1/auth/refresh"))
+            await locked.wait()
+            clock.now.return_value = expires + timedelta(seconds=1)
+            change = tasks.create_task(
+                confirm_change(
+                    client,
+                    started.json()["challenge_id"],
+                    letters["auth.email_change_current_code"].code,
+                    letters["auth.email_change_new_code"].code,
+                )
+            )
+            signals: set[asyncio.Task[Response] | asyncio.Future[int]] = {change, contender_pid}
+            await asyncio.wait(signals, return_when=asyncio.FIRST_COMPLETED)
+            assert not change.done(), "Смена завершилась до захвата аккаунта"
+            contender = contender_pid.result()
+            observer = await db.scalar(text("SELECT pg_backend_pid()"))
+            assert isinstance(observer, int) and len({holder, contender, observer}) == 3
+            blocked = text("SELECT :holder = ANY(pg_blocking_pids(:contender))")
+            while True:
+                waiting = await db.scalar(blocked, {"holder": holder, "contender": contender})
+                assert not change.done(), "Смена завершилась без ожидания refresh"
+                if waiting:
+                    break
+            release.set()
+        assert change.result().status_code == 200
+        assert refresh.result().status_code == 204
+        assert (await other.get("/api/v1/auth/me")).status_code == 401
+        assert (await other.post("/api/v1/auth/refresh")).status_code == 401
 
 
 @pytest.mark.case(id="AUTH-SESSION-001")

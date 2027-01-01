@@ -2,7 +2,7 @@ import asyncio
 
 import aio_pika
 from aio_pika.abc import AbstractChannel, AbstractExchange, AbstractRobustConnection
-from aio_pika.exceptions import AMQPError, DeliveryError, PublishError
+from aio_pika.exceptions import AMQPError, ChannelInvalidStateError, DeliveryError, PublishError
 
 from src.core.config import cfg
 from src.core.rabbitmq.exc import RabbitmqTimeoutError, RabbitmqUnavailableError
@@ -21,6 +21,14 @@ class RabbitmqClient:
         self._channel: AbstractChannel | None = None
         self._exchanges: dict[str, AbstractExchange] = {}
         self._connecting = asyncio.Lock()
+
+    async def check_exchange(self, name: str, exchange_type: aio_pika.ExchangeType) -> None:
+        """Ждёт ответа брокера даже для закэшированного exchange, без публикации."""
+        try:
+            async with asyncio.timeout(cfg.rabbitmq.connect_timeout_seconds):
+                await self._get_exchange(name, exchange_type, check=True)
+        except (ChannelInvalidStateError, AMQPError, OSError) as exc:
+            raise RabbitmqUnavailableError({"exchange": name}) from exc
 
     async def publish(
         self,
@@ -50,9 +58,11 @@ class RabbitmqClient:
             await self._connection.close()
 
     async def _get_exchange(
-        self, name: str, exchange_type: aio_pika.ExchangeType
+        self, name: str, exchange_type: aio_pika.ExchangeType, *, check: bool = False
     ) -> AbstractExchange:
         if (exchange := self._exchanges.get(name)) is not None:
+            if check:
+                await exchange.declare()
             return exchange
         async with self._connecting:
             if self._channel is None:
@@ -71,4 +81,6 @@ class RabbitmqClient:
                 self._exchanges[name] = await self._channel.declare_exchange(
                     name, exchange_type, durable=True
                 )
+            elif check:
+                await self._exchanges[name].declare()
             return self._exchanges[name]
